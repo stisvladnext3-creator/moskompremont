@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the real PHP API and a disposable MariaDB database, never production."""
+"""Exercise the real PHP API and a disposable MySQL/MariaDB database, never production."""
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -15,16 +15,17 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = os.environ.get('MKR_TEST_SITE', 'http://localhost:4201')
-DB = os.environ['MKR_TEST_DB']
+DB = os.environ.get('MKR_TEST_DB', '')
 PASSWORD = 'fixture-only-password'
 DOCKER = ['env', '-u', 'DOCKER_HOST', '-u', 'DOCKER_CONTEXT', '-u', 'DOCKER_TLS',
           '-u', 'DOCKER_TLS_VERIFY', '-u', 'DOCKER_CERT_PATH', 'docker']
 
 
 def sql(statement, output=False):
-    result = subprocess.run(DOCKER + ['exec', '-i', DB, 'mariadb', '-uroot', '-N', '-B',
-                                     'internet_test'], input=statement.encode(),
-                            capture_output=True, check=True)
+    cmd = (DOCKER + ['exec', '-i', DB, 'mariadb', '-uroot', '-N', '-B', 'internet_test']
+           if DB else ['mysql', '-h127.0.0.1', '-uroot', '-N', '-B', 'internet_test'])
+    result = subprocess.run(cmd, input=statement.encode(), capture_output=True, check=True,
+                            env=os.environ | {'MYSQL_PWD': os.environ.get('MKR_TEST_DB_PASSWORD', '')})
     return result.stdout.decode().strip() if output else None
 
 
@@ -79,7 +80,7 @@ for _ in range(60):
     except subprocess.CalledProcessError:
         time.sleep(1)
 else:
-    raise AssertionError('MariaDB did not become ready')
+    raise AssertionError('Test database did not become ready')
 schema = (ROOT / 'module/private/schema.sql').read_text()
 sql(schema)
 migration = (ROOT / 'module/private/migrations/012-batch-renewals.sql').read_text()

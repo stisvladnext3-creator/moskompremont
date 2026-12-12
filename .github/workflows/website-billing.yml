@@ -11,17 +11,10 @@ jobs:
   billing:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    services:
-      mysql:
-        image: mariadb:11.4
-        env:
-          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: '1'
-          MARIADB_DATABASE: internet_test
-        ports: ['3306:3306']
-        options: --health-cmd='healthcheck.sh --connect --innodb_initialized' --health-interval=5s --health-timeout=5s --health-retries=20
     env:
       MKR_TEST_SITE: http://localhost:4201
       MKR_TEST_ARTIFACTS: /tmp/mkr-billing-artifacts
+      MKR_TEST_DB_PASSWORD: root
     steps:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
@@ -35,15 +28,19 @@ jobs:
         run: |
           find module/api module/private -path '*/vendor' -prune -o -name '*.php' -print0 | xargs -0 -n1 php -l
           node --check module/assets/account.js
+      - name: Start isolated MySQL database
+        env:
+          MYSQL_PWD: root
+        run: |
+          sudo systemctl start mysql
+          mysql -h127.0.0.1 -uroot -e 'CREATE DATABASE internet_test CHARACTER SET utf8mb4'
       - name: Start disposable website
         run: |
           mkdir -p "$MKR_TEST_ARTIFACTS"
           python3 website-tests/fixture_site.py
           INTERNET_CONFIG="$RUNNER_TEMP/billing-config.php" PHP_CLI_SERVER_WORKERS=4 php -S 0.0.0.0:4201 -t module > "$MKR_TEST_ARTIFACTS/php.log" 2>&1 &
           for attempt in $(seq 1 30); do if curl -sf http://localhost:4201/api/account.php?action=me > /dev/null; then break; fi; sleep 1; done
-      - name: Real MariaDB and PHP integration
-        env:
-          MKR_TEST_DB: ${{ job.services.mysql.id }}
+      - name: Real MySQL and PHP integration
         run: python3 website-tests/billing.py
       - name: Install browser test runner
         run: |
