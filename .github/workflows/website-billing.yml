@@ -1,0 +1,59 @@
+name: Website clients and renewals
+on:
+  workflow_dispatch:
+  push:
+    paths: ['module/**', 'website-tests/**', '.github/workflows/website-billing.yml']
+  pull_request:
+    paths: ['module/**', 'website-tests/**', '.github/workflows/website-billing.yml']
+permissions:
+  contents: read
+jobs:
+  billing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      mysql:
+        image: mariadb:11.4
+        env:
+          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: '1'
+          MARIADB_DATABASE: internet_test
+        ports: ['3306:3306']
+        options: --health-cmd='healthcheck.sh --connect --innodb_initialized' --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      MKR_TEST_SITE: http://localhost:4201
+      MKR_TEST_DB: ${{ job.services.mysql.id }}
+      MKR_TEST_ARTIFACTS: ${{ runner.temp }}/billing-artifacts
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_mysql, mbstring
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: PHP and JavaScript syntax
+        run: |
+          find module/api module/private -path '*/vendor' -prune -o -name '*.php' -print0 | xargs -0 -n1 php -l
+          node --check module/assets/account.js
+      - name: Start disposable website
+        run: |
+          mkdir -p "$MKR_TEST_ARTIFACTS"
+          python3 website-tests/fixture_site.py
+          INTERNET_CONFIG="$RUNNER_TEMP/billing-config.php" PHP_CLI_SERVER_WORKERS=4 php -S 0.0.0.0:4201 -t module > "$MKR_TEST_ARTIFACTS/php.log" 2>&1 &
+          for attempt in $(seq 1 30); do if curl -sf http://localhost:4201/api/account.php?action=me > /dev/null; then break; fi; sleep 1; done
+      - name: Real MariaDB and PHP integration
+        run: python3 website-tests/billing.py
+      - name: Install browser test runner
+        run: |
+          npm install --prefix "$RUNNER_TEMP/billing-node" --no-save playwright@1.62.1
+          NODE_PATH="$RUNNER_TEMP/billing-node/node_modules" "$RUNNER_TEMP/billing-node/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Real browser desktop and mobile
+        env:
+          NODE_PATH: ${{ runner.temp }}/billing-node/node_modules
+        run: node website-tests/billing.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: website-billing-validation
+          path: ${{ env.MKR_TEST_ARTIFACTS }}

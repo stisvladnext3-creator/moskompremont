@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/notifications.php';
+require_once __DIR__.'/pricing.php';
+require_once __DIR__.'/client-overview.php';
 class AccountError extends RuntimeException { public function __construct(string $message,public int $httpStatus=400){parent::__construct($message);} }
 function problem(string $message,int $status=400): never {throw new AccountError($message,$status);}
 function query(PDO $db,string $sql,array $args=[]): PDOStatement {$q=$db->prepare($sql);$q->execute($args);return $q;}

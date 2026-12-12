@@ -37,3 +37,23 @@
 
 .account-page .payment-bank-link{display:flex;align-items:center;justify-content:center;width:100%;color:#070b15;font-weight:400;text-decoration:none;min-height:44px;margin:0 0 18px;max-width:100%;box-sizing:border-box;white-space:normal;text-align:center}
 .router-device-replace{margin-top:14px;padding:14px 16px;border:1px solid #2d3b50;border-radius:12px;background:#0b1320}.router-device-replace .account-primary{margin-top:14px}.router-device-replace button[type=button]{margin-top:10px}
+
+/* Client overview and renewal of several subscriptions in one payment. */
+.client-overview-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin:20px 0}
+.client-metric{display:flex;flex-direction:column;align-items:flex-start;gap:12px;min-width:0;padding:16px;border:1px solid #2d3b50;border-radius:12px;background:#0b1320}
+.client-metric>span{font-size:12px;line-height:1.6;color:#b5c5df}.client-metric-value{font-size:27px;line-height:1.2;color:#edf4ff;overflow-wrap:anywhere}
+.client-metric button{margin-top:auto;padding:7px 12px;font-size:12px;min-height:34px}
+.client-metric[data-metric=estimated_monthly_revenue]{border-color:#4b7f99;background:linear-gradient(130deg,#10303d,#211c3e)}
+.client-metric[data-metric=estimated_monthly_revenue] strong{color:#8eecff}.client-metric[data-metric=expiring_subscriptions] strong{color:#ffdc9c}.client-metric[data-metric=expired_subscriptions] strong{color:#ffc0c8}
+.client-expiry-previews{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:18px 0 24px}.client-expiry-preview{min-width:0;border:1px solid #2d3b50;border-radius:12px;padding:14px;background:#0b1320}
+.client-expiry-preview summary{cursor:pointer;color:#a6eafa;font-size:14px}.client-expiry-preview ul{list-style:none;padding:0;margin:16px 0}.client-expiry-preview li{padding:10px 0;border-bottom:1px solid #263449;overflow-wrap:anywhere;font-size:12px;line-height:1.7}.client-expiry-preview li>span,.client-expiry-preview li>strong{display:block}
+.client-expiry-preview button{margin-top:12px;white-space:normal;text-align:left;font-size:12px}.client-expiring-note{color:#ffdc9c;font-size:12px}
+.subscription-term[data-term-kind=fixed][data-expiring=true]{border-color:#917238;background:#362b18;color:#ffdc9c}
+.renewal-selector{min-width:0;max-width:100%;margin:20px 0;padding:14px;border:1px solid #394765;border-radius:12px}.renewal-selector legend{padding:0 6px;font-size:14px;color:#d4e4ff}.renewal-selector .order-buttons{margin:0 0 14px}
+.renewal-choices{max-height:360px;overflow:auto;overscroll-behavior:contain;display:grid;gap:10px;padding:2px}
+.account-page .renewal-choice{display:grid;grid-template-columns:20px minmax(0,1fr);align-items:start;gap:10px;margin:0;padding:12px;background:#0b1320;border:1px solid #2d3b50;border-radius:10px;cursor:pointer}
+.account-page .renewal-choice input{width:18px;height:18px;min-height:18px;margin:3px 0 0;padding:0;accent-color:#59cbe8}
+.renewal-choice>span{min-width:0;overflow-wrap:anywhere}.renewal-choice strong,.renewal-choice>span>.account-muted{display:block}.renewal-choice .subscription-term{margin:7px 0;font-size:11px}.renewal-choice .account-muted{font-size:12px;line-height:1.6}
+.renewal-choice:has(input:checked){border-color:#59cbe8;background:#112d3b}.renewal-choice:has(input:disabled){opacity:.65}.renewal-choice:focus-within{outline:2px solid #79d7ef;outline-offset:1px}
+.renewal-order-items{font-size:13px;line-height:1.8;overflow-wrap:anywhere;padding-left:22px}#order-pricing-basis{line-height:1.8;overflow-wrap:anywhere}
+@media(max-width:650px){.client-overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.client-metric{padding:12px}.client-metric-value{font-size:23px}.client-expiry-previews{grid-template-columns:1fr}.renewal-selector{padding:10px}.renewal-selector .order-buttons button{font-size:12px;padding:9px 11px}}

@@ -16,9 +16,11 @@ function clientDirectoryConditions(PDO $db,array $params): array {
  $clauses=[];if(authTablesReady($db))$clauses[]='NOT EXISTS (SELECT 1 FROM internet_auth_state a WHERE a.user_id=u.id AND a.deleted_at IS NOT NULL)';$args=[];$search=isset($params['q'])?field(['q'=>$params['q']],'q',254):'';
  if($search!==''){$clauses[]="(u.email LIKE ? OR u.first_name LIKE ? OR u.last_name LIKE ? OR CONCAT(u.first_name,' ',u.last_name) LIKE ? OR u.telegram LIKE ? OR u.id=?)";$like='%'.$search.'%';$args=[$like,$like,$like,$like,'%'.(phoneContact($search) ?? $search).'%',preg_match('/\A[0-9]+\z/D',$search)?(int)$search:0];}
  $keys=$params['router_keys'] ?? 'all';$terms=$params['terms'] ?? 'all';
- if(!in_array($keys,['all','with','without'],true)||!in_array($terms,['all','unspecified','fixed','lifetime'],true))problem('Проверьте фильтры клиентов.');
+ if(!in_array($keys,['all','with','without','both'],true)||!in_array($terms,['all','unspecified','fixed','lifetime','expiring','expired'],true))problem('Проверьте фильтры клиентов.');
  if($keys!=='all')$clauses[]=($keys==='without'?'NOT ':'').'EXISTS (SELECT 1 FROM internet_router_keys k WHERE k.user_id=u.id)';
+ if($keys==='both')$clauses[]='EXISTS (SELECT 1 FROM internet_subscriptions s WHERE s.user_id=u.id)';
  if($terms==='unspecified')$clauses[]="EXISTS (SELECT 1 FROM internet_subscriptions s LEFT JOIN internet_subscription_terms t ON t.subscription_id=s.id WHERE s.user_id=u.id AND t.subscription_id IS NULL)";
+ elseif(in_array($terms,['expiring','expired'],true))$clauses[]="EXISTS (SELECT 1 FROM internet_subscriptions s JOIN internet_subscription_terms t ON t.subscription_id=s.id WHERE s.user_id=u.id AND t.kind='fixed' AND ".($terms==='expired'?'t.expires_at<=UTC_TIMESTAMP()':'t.expires_at>UTC_TIMESTAMP() AND t.expires_at<=DATE_ADD(UTC_TIMESTAMP(),INTERVAL 7 DAY)').')';
  elseif($terms!=='all'){$clauses[]='EXISTS (SELECT 1 FROM internet_subscriptions s JOIN internet_subscription_terms t ON t.subscription_id=s.id WHERE s.user_id=u.id AND t.kind=?)';$args[]=$terms;}
  return [$clauses?' WHERE '.implode(' AND ',$clauses):'',$args];
 }

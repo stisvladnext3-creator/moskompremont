@@ -7,6 +7,7 @@
   let clientTab = 'subscriptions', adminTab = 'support', conversation = null;
   let keeneticEnabled = false, keeneticUser = null, keeneticUsersLoaded = false, keeneticRequest = 0;
   let routerHostPreview = null;
+  let orderPricing = null, batchRenewalsReady = false, clientDirectoryRequest = 0;
   let routerKeyUsersLoaded = false; let assignmentUsersLoaded = false; const assignmentUsers = new Map();
   const pages = { accounts: 0, support: 0, tickets: 0, terms: 0, clients: 0, users: 0, payments: 0, subscriptions: 0, 'router-keys': 0 };
   const orderStatus = { created: 'Ожидает оплаты', submitted: 'На ручной проверке', paid: 'Оплата подтверждена', rejected: 'Оплата не подтверждена' };
@@ -47,6 +48,8 @@
     });
   };
   function signedOut() {
+    orderPricing = null; batchRenewalsReady = false; clientDirectoryRequest++;
+    $('order-renewal-subscriptions').replaceChildren(); $('clients-overview').replaceChildren(); $('clients-total').textContent = '';
     authEpoch++; clearRouterDeviceCodes(); $('router-devices-list').replaceChildren(); $('admin-router-devices-list').replaceChildren(); $('admin-device-user').replaceChildren(new Option('Выберите клиента', '')); $('router-device-source').replaceChildren(); $('admin-router-device-source').replaceChildren(); user = null; conversation = null; clearSubscriptionHostPreview(); notificationPage = 0; notificationBaseline = null; templates.clear(); pushInfo = null; $('notification-toast').hidden = true; $('notifications-unread').hidden = $('notifications-tab-unread').hidden = true; $('reply-template-tools').hidden = true; clearRouterHostPreview(); setKeeneticVisibility(false); clearKeeneticManagement(); keeneticUsersLoaded = false; $('monitor-token-value').value = ''; $('monitor-token-box').hidden = true; $('monitor-form').reset(); $('service-notice-form').reset(); $('service-notice-preview').textContent = ''; $('service-notice-saved').textContent = ''; $('auth-section').hidden = false; $('cabinet-section').hidden = true; $('conversation').hidden = true;
     for (const id of ['subscriptions-list', 'claims-list', 'orders-list', 'tickets-list', 'admin-tickets', 'admin-clients', 'admin-terms', 'keenetic-files', 'admin-keenetic-files', 'mail-diagnostics', 'admin-users', 'admin-orders', 'admin-subscriptions', 'admin-claims', 'router-keys-list', 'admin-router-keys', 'conversation-messages', 'admin-accounts', 'admin-templates', 'notifications-list', 'push-diagnostics']) $(id).replaceChildren();
     document.querySelectorAll('#cabinet-section form').forEach(form => form.reset()); $('reply-form').reset(); assignmentUsers.clear(); assignmentUsersLoaded = false; routerKeyUsersLoaded = false; $('keenetic-user').replaceChildren(new Option('Выберите клиента', '')); $('router-key-user').replaceChildren(new Option('Выберите клиента', '')); $('assignment-user').replaceChildren(new Option('Выберите клиента', '')); resetDirectRows();
@@ -57,7 +60,7 @@
     $('notification-description').textContent = 'Ответы поддержки, выдача и обновления подписок и ключей.' + (user.is_admin ? ' Для администратора — также регистрации, оплаты и сообщения клиентов.' : '');
     $('profile-name').textContent = user.first_name + ' ' + user.last_name; $('profile-contact').textContent = user.email + ' · ' + user.telegram;
     $('client-mode').hidden = !user.is_admin; $('admin-mode').hidden = !user.is_admin;
-    $('payment-unavailable').hidden = payment.available; $('order-form').querySelector('button').disabled = !payment.available;
+    $('payment-unavailable').hidden = payment.available; total();
     mode = user.is_admin ? 'admin' : 'client'; if (location.hash === '#payment') { mode = 'client'; clientTab = 'payments'; } if (location.hash === '#instructions') { mode = 'client'; clientTab = 'instructions'; } if (['#servers', '#service-status'].includes(location.hash)) { mode = 'client'; clientTab = 'servers'; }
     await loadKeenetic(); if (location.hash === '#keenetic') { mode = 'client'; clientTab = 'keenetic'; }
     if (location.hash === '#notifications' || new URLSearchParams(location.search).has('notification')) { mode = 'client'; clientTab = 'notifications'; }
@@ -151,32 +154,65 @@
   $('claim-form').onsubmit = e => { e.preventDefault(); run(e.submitter, async () => { await api('claim_subscriptions', { names: e.target.elements.names.value }); e.target.reset(); await loadSubscriptions(); message('Запрос обработан. Найденные подписки добавлены в кабинет.'); }); };
   function total() {
     const renewal = $('order-purpose').value === 'renew';
-    $('order-renewal-label').hidden = !renewal; $('order-renewal-subscription').required = renewal; $('order-renewal-subscription').disabled = !renewal;
+    $('order-renewal-label').hidden = !renewal; $('order-renewal-label').disabled = !renewal;
     $('order-renewal-note').hidden = !renewal;
+    $('order-renewal-availability').hidden = !renewal || batchRenewalsReady;
     if (renewal) $('order-form').elements.plan.value = 'monthly';
     $('order-form').elements.plan.disabled = renewal;
-    const form = $('order-form'), count = Number(form.elements.devices.value), monthly = form.elements.plan.value === 'monthly', months = Number(form.elements.months.value), rates = monthly ? [250, 225, 200, 175] : [3000, 2500, 2000, 1650];
+    const form = $('order-form'), count = renewal ? selectedRenewalIds().length : Number(form.elements.devices.value), monthly = form.elements.plan.value === 'monthly', months = Number(form.elements.months.value);
+    $('order-devices-label').hidden = renewal; form.elements.devices.disabled = renewal; form.elements.devices.required = !renewal;
+    const rates = orderPricing?.rates?.[monthly ? 'monthly' : 'lifetime'];
+    const unit = renewal ? Number(orderPricing?.unit_price) : rates?.[Math.min(count, 4) - 1];
+    const valid = Number.isInteger(count) && count >= 1 && count <= (renewal ? 100 : 20) && Number.isInteger(months) && months >= 1 && months <= 12 && Number.isFinite(unit) && (!renewal || batchRenewalsReady || count === 1);
     $('order-months-label').hidden = !monthly;
-    $('order-total').textContent = Number.isInteger(count) && count >= 1 && count <= 20 ? money(rates[Math.min(count, 4) - 1] * count * (monthly ? months : 1)) + (monthly ? ' за ' + months + ' мес.' : ' разово') : 'Укажите от 1 до 20 устройств';
+    $('order-pricing-basis').textContent = renewal && orderPricing
+      ? 'Для скидки учтено подписок на устройства: ' + orderPricing.device_count + '. Ключи роутеров не учитываются. Цена продления одной подписки: ' + money(unit) + '/мес. Выбрано: ' + count + '.'
+      : valid ? money(unit) + ' за устройство × ' + count + (monthly ? ' × ' + months + ' мес.' : '') : '';
+    $('order-total').textContent = valid ? money(unit * count * (monthly ? months : 1)) + (monthly ? ' за ' + months + ' мес.' : ' разово')
+      : !orderPricing ? 'Загрузка цен…' : renewal ? count > 100 ? 'Можно продлить до 100 подписок за один платёж' : count > 1 && !batchRenewalsReady ? 'Пока можно выбрать только одну подписку' : 'Выберите подписки для продления' : 'Укажите от 1 до 20 устройств';
+    $('order-submit').disabled = !payment.available || !valid;
   }
+  function selectedRenewalIds() { return Array.from($('order-renewal-subscriptions').querySelectorAll('input:checked:not(:disabled)'), input => Number(input.value)); }
+  $('renewals-select-all').onclick = () => { const inputs = Array.from($('order-renewal-subscriptions').querySelectorAll('input:not(:disabled)')); inputs.forEach((input, i) => input.checked = i < 100); total(); };
+  $('renewals-clear').onclick = () => { $('order-renewal-subscriptions').querySelectorAll('input').forEach(input => input.checked = false); total(); };
   $('order-form').oninput = total; total();
-  $('order-form').onsubmit = e => { e.preventDefault(); run(e.submitter, async () => { const renewal = $('order-purpose').value === 'renew'; await api('create_order', { plan: e.target.elements.plan.value, devices: Number(e.target.elements.devices.value), months: e.target.elements.plan.value === 'monthly' ? Number(e.target.elements.months.value) : 1, renewal_subscription_id: renewal ? Number($('order-renewal-subscription').value) : null }); await loadOrders(); message(renewal ? 'Заявка на продление создана. Срок добавится после подтверждения оплаты администратором.' : 'Заявка создана. Оплатите по QR-коду или кнопкой «Перейти в банк» ниже.'); $('orders-list').scrollIntoView({ behavior: 'smooth' }); }); };
-  function orderCard(order) { const box = el('article', null, 'account-order'); box.dataset.orderId = order.id; const title = order.renewal ? 'Продление «' + order.renewal.subscription_name + '» на ' + (order.months || 1) + ' мес.' : order.plan === 'monthly' ? 'Подписка на ' + (order.months || 1) + ' мес.' : 'Навсегда'; box.append(el('h3', title + ' · ' + order.devices + ' устр. · ' + money(order.amount)), el('p', 'Заявка ' + order.id, 'account-muted'), el('span', orderStatus[order.status] || order.status, 'status-badge status-' + order.status)); if (order.renewal?.applied_at) box.append(el('p', 'Подписка продлена до: ' + date(order.renewal.new_expires_at), 'account-note')); if (order.deleted_subscriptions?.length) box.append(el('p', 'Удалённые подписки: ' + order.deleted_subscriptions.map(s => s.name).join(', '), 'account-muted')); return box; }
-  function renewalChoices(subscriptions) {
-    const selector = $('order-renewal-subscription'), previous = selector.value;
-    selector.replaceChildren(new Option('Выберите подписку', ''));
-    for (const sub of subscriptions) {
-      const suffix = sub.term_kind === 'lifetime' ? ' — бессрочная' : sub.is_expired ? ' — срок истёк' : sub.expires_at ? ' — до ' + date(sub.expires_at) : ' — срок не указан';
-      const option = new Option(sub.name + suffix, String(sub.id)); option.disabled = sub.term_kind === 'lifetime'; selector.append(option);
+  $('order-form').onsubmit = e => { e.preventDefault(); run(e.submitter, async () => {
+    const renewal = $('order-purpose').value === 'renew', ids = renewal ? selectedRenewalIds() : [];
+    if (renewal && (!ids.length || ids.length > 100)) throw Error('Выберите от 1 до 100 подписок для продления.');
+    await api('create_order', { purpose: renewal ? 'renew' : 'new', plan: e.target.elements.plan.value, devices: renewal ? ids.length : Number(e.target.elements.devices.value), months: e.target.elements.plan.value === 'monthly' ? Number(e.target.elements.months.value) : 1, renewal_subscription_ids: ids });
+    await loadOrders(); message(renewal ? 'Заявка на продление создана. Срок каждой выбранной подписки добавится после подтверждения оплаты администратором.' : 'Заявка создана. Оплатите по QR-коду или кнопкой «Перейти в банк» ниже.'); $('orders-list').scrollIntoView({ behavior: 'smooth' });
+  }); };
+  function renewalItems(order) { return order.renewal ? order.renewal.items || [order.renewal] : []; }
+  function orderCard(order) {
+    const box = el('article', null, 'account-order'), items = renewalItems(order); box.dataset.orderId = order.id;
+    const title = order.renewal ? (items.length === 1 ? 'Продление «' + items[0].subscription_name + '»' : 'Продление подписок: ' + items.length) + ' на ' + (order.months || 1) + ' мес.' : order.plan === 'monthly' ? 'Подписка на ' + (order.months || 1) + ' мес.' : 'Навсегда';
+    box.append(el('h3', title + ' · ' + order.devices + ' устр. · ' + money(order.amount)), el('p', 'Заявка ' + order.id, 'account-muted'), el('span', orderStatus[order.status] || order.status, 'status-badge status-' + order.status));
+    if (items.length) {
+      const list = el('ul', null, 'renewal-order-items');
+      for (const item of items) list.append(el('li', item.subscription_name + (item.applied_at ? ' — продлена до ' + date(item.new_expires_at) : ' — продление на ' + (order.months || 1) + ' мес.')));
+      box.append(list);
+      if (items[0].unit_price != null) box.append(el('p', 'Расчёт: ' + items.length + ' × ' + money(items[0].unit_price) + ' × ' + order.months + ' мес. Для скидки учтено устройств: ' + items[0].pricing_device_count + '.', 'account-note'));
     }
-    if (Array.from(selector.options).some(option => option.value === previous && !option.disabled)) selector.value = previous;
+    if (order.deleted_subscriptions?.length) box.append(el('p', 'Удалённые подписки: ' + order.deleted_subscriptions.map(s => s.name).join(', '), 'account-muted'));
+    return box;
+  }
+  function renewalChoices(subscriptions) {
+    const selector = $('order-renewal-subscriptions'), previous = new Set(selectedRenewalIds()); selector.replaceChildren();
+    for (const sub of subscriptions) {
+      const label = el('label', null, 'renewal-choice'), input = el('input'), description = el('span'); input.type = 'checkbox'; input.value = sub.id; input.name = 'renewal_subscriptions'; input.disabled = sub.term_kind === 'lifetime'; input.checked = !input.disabled && previous.has(Number(sub.id));
+      description.append(el('strong', sub.name), subscriptionTermBadge(sub));
+      description.append(el('span', input.disabled ? 'Продление не требуется' : sub.expires_at ? 'До: ' + date(sub.expires_at) : 'Новый срок начнётся после подтверждения оплаты', 'account-muted'));
+      label.append(input, description); selector.append(label);
+    }
     const available = subscriptions.some(sub => sub.term_kind !== 'lifetime');
+    $('renewals-select-all').textContent = subscriptions.filter(sub => sub.term_kind !== 'lifetime').length > 100 ? 'Выбрать первые 100' : 'Выбрать все';
+    $('renewals-select-all').disabled = !batchRenewalsReady;
     $('order-purpose').querySelector('[value="renew"]').disabled = !available;
     if (!available && $('order-purpose').value === 'renew') $('order-purpose').value = 'new';
     total();
   }
   async function loadOrders() {
-    const [data, catalog] = await Promise.all([api('orders'), api('subscriptions')]); renewalChoices(catalog.subscriptions); $('orders-list').replaceChildren(); if (!data.orders.length) $('orders-list').append(el('p', 'У вас пока нет заявок.', 'account-muted'));
+    const [data, catalog] = await Promise.all([api('orders'), api('subscriptions')]); orderPricing = data.pricing || null; batchRenewalsReady = data.batch_renewals_ready === true; renewalChoices(catalog.subscriptions); $('orders-list').replaceChildren(); if (!data.orders.length) $('orders-list').append(el('p', 'У вас пока нет заявок.', 'account-muted'));
     for (const order of data.orders) {
       const box = orderCard(order);
       if (order.status === 'created' && payment.available) {
@@ -185,7 +221,7 @@
         const image = el('img'); image.src = payment.qr_image; image.alt = 'QR-код оплаты в Озон Банке'; image.className = 'payment-qr'; box.append(image);
         const a = el('a', 'Открыть QR-код в отдельной вкладке'); a.href = payment.qr_image; a.target = '_blank'; a.rel = 'noopener'; box.append(a, el('p', 'Получатель: ' + payment.recipient), el('p', 'Проверьте получателя и введите точную сумму. ' + payment.note, 'account-note'));
         const form = el('form'), label = el('label', 'Данные перевода для сверки'), input = el('input'); input.name = 'reference'; input.required = true; input.minLength = 4; input.maxLength = 500; input.placeholder = 'Например: 15:20, телефон 3015'; label.append(input);
-        const submit = el('button', 'Я оплатил — отправить на проверку', 'account-primary'); submit.type = 'submit'; form.append(label, submit); form.onsubmit = e => { e.preventDefault(); run(submit, async () => { await api('submit_payment', { id: order.id, reference: input.value }); await loadOrders(); message('Вы сообщили об оплате. Администратору создано уведомление; после проверки он выдаст подписку.'); }); }; box.append(form);
+        const submit = el('button', 'Я оплатил — отправить на проверку', 'account-primary'); submit.type = 'submit'; form.append(label, submit); form.onsubmit = e => { e.preventDefault(); run(submit, async () => { await api('submit_payment', { id: order.id, reference: input.value }); await loadOrders(); message(order.renewal ? 'Вы сообщили об оплате. После проверки срок каждой выбранной подписки увеличится автоматически.' : 'Вы сообщили об оплате. Администратору создано уведомление; после проверки он выдаст подписку.'); }); }; box.append(form);
       }
       if (order.status === 'submitted') box.append(el('p', 'Ожидайте проверки поступления. Повторно платить не нужно.', 'account-muted'));
       if (order.status === 'paid' && !order.subscriptions.length && !order.renewal) box.append(el('p', order.deleted_subscriptions?.length ? 'Подписка удалена администратором. История оплаты сохранена.' : order.revoked_subscriptions?.length ? 'Привязка подписки снята администратором. История оплаты сохранена.' : 'Оплата подтверждена. Ожидайте выдачи подписки администратором.', 'account-note'));
@@ -241,8 +277,42 @@
   function readButton(record, reload) { return button('Отметить прочитанным', async () => { await api('read_event', { id: record.event_id }); await reload(); await updateSummary(); }); }
   async function loadAdmin(value) { if (value === 'openwrt') await loadRouterDevices(true); if (value === 'accounts') await loadAccounts(); if (value === 'templates') await refreshTemplates(); if (value === 'push') await loadAdminPush(); if (value === 'support') await loadTickets(true); if (value === 'users') await loadUsers(); if (value === 'clients') await loadClients(); if (value === 'payments') await loadAdminOrders(); if (value === 'subscriptions') await loadAdminSubscriptions(); if (value === 'router-keys') await loadAdminRouterKeys(); if (value === 'terms') await loadAdminTerms(); if (value === 'keenetic') await loadAdminKeenetic(); if (value === 'service-notice') await loadServiceNotice(); if (value === 'monitoring') await loadMonitoring(); if (value === 'mail') await loadMailDiagnostics(); await updateSummary(); }
   $('clients-search').onsubmit = e => { e.preventDefault(); pages.clients = 0; run(e.submitter, loadClients); };
+  async function directoryFilter(terms = 'all', router = 'all') {
+    $('clients-query').value = ''; $('clients-term-filter').value = terms; $('clients-router-filter').value = router; pages.clients = 0;
+    await loadClients(); $('clients-search').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  function renderClientOverview(summary) {
+    const target = $('clients-overview'); target.replaceChildren(); if (!summary) return;
+    target.append(el('h3', 'Сводка по всем клиентам'), el('p', 'Без удалённых аккаунтов. Поиск и фильтры меняют список ниже, а сводка охватывает всю базу.', 'account-muted'));
+    const grid = el('div', null, 'client-overview-grid');
+    for (const [key, title, action] of [
+      ['total_clients', 'Всего клиентов', () => directoryFilter()],
+      ['monthly_clients', 'Клиентов с помесячными', () => directoryFilter('fixed')],
+      ['router_clients', 'Клиентов с роутером', () => directoryFilter('all', 'with')],
+      ['both_clients', 'И роутер, и устройства', () => directoryFilter('all', 'both')],
+      ['expiring_subscriptions', 'Подписок истекает за 7 дней', () => directoryFilter('expiring')],
+      ['expired_subscriptions', 'Подписок истекло', () => directoryFilter('expired')],
+      ['estimated_monthly_revenue', 'Ориентировочно в месяц', null]
+    ]) {
+      const card = el('article', null, 'client-metric'); card.dataset.metric = key;
+      card.append(el('span', title), el('strong', key === 'estimated_monthly_revenue' ? money(summary[key]) : String(summary[key]), 'client-metric-value'));
+      if (action) card.append(button('Показать', action)); grid.append(card);
+    }
+    target.append(grid, el('p', 'Прогноз: ' + summary.active_monthly_subscriptions + ' действующих помесячных подписок × цена по калькулятору для каждого клиента. Бессрочные, истёкшие подписки и ключи роутеров в доход не включены. Для скидки учитываются все закреплённые подписки на устройства, без ключей роутеров. Счётчик клиентов с помесячными включает клиентов с истёкшими подписками.', 'account-muted'));
+    const previews = el('div', null, 'client-expiry-previews');
+    for (const [key, title, count] of [['expiring', 'Истекают за 7 дней', summary.expiring_subscriptions], ['expired', 'Уже истекли', summary.expired_subscriptions]]) {
+      const details = el('details', null, 'client-expiry-preview'); details.append(el('summary', title + ' · ' + count));
+      const items = summary[key + '_preview'] || [];
+      if (!items.length) details.append(el('p', 'Таких подписок нет.', 'account-muted'));
+      else { const list = el('ul'); for (const item of items) { const row = el('li'); row.append(el('strong', item.name), el('span', item.first_name + ' ' + item.last_name + ' · ' + item.email), el('span', 'Окончание: ' + date(item.expires_at) + ' (МСК)', 'account-muted')); list.append(row); } details.append(list); if (count > items.length) details.append(el('p', 'Показано ' + items.length + ' из ' + count + '.', 'account-muted')); }
+      details.append(button('Показать всех клиентов с такими подписками', () => directoryFilter(key))); previews.append(details);
+    }
+    target.append(previews, el('p', 'Обновлено: ' + date(summary.generated_at) + ' (МСК)', 'account-muted'));
+  }
   async function loadClients() {
+    const request = ++clientDirectoryRequest;
     const data = await api('admin_clients', undefined, { offset: pages.clients * 100, q: $('clients-query').value.trim(), router_keys: $('clients-router-filter').value, terms: $('clients-term-filter').value });
+    if (request !== clientDirectoryRequest) return; renderClientOverview(data.overview);
     $('admin-clients').replaceChildren(); $('clients-total').textContent = 'Найдено клиентов: ' + data.total + (data.keenetic_ready === false ? '. Для Keenetic импортируйте private/migrations/006-keenetic.sql.' : '');
     for (const item of data.users) {
       const box = el('article', null, 'record client-directory-card');
@@ -251,6 +321,8 @@
       subs.append(el('h4', 'Подписки (' + item.subscriptions.length + ')'));
       if (item.subscriptions.length) { const list = el('ul'); for (const sub of item.subscriptions) {
         const row = el('li', null, 'client-assigned-item'); row.dataset.subscriptionId = sub.id; row.append(el('span', sub.name)); row.append(subscriptionTermBadge(sub));
+        if (sub.expires_at) row.append(el('p', 'Действует до: ' + date(sub.expires_at) + ' (МСК)', 'account-muted'));
+        if (sub.term_kind === 'fixed' && !sub.is_expired && sub.remaining_seconds > 0 && sub.remaining_seconds <= 7 * 86400) row.append(el('p', 'Скоро истекает — в течение 7 дней', 'client-expiring-note'));
         const actions = el('div', null, 'order-buttons'); actions.append(button('Срок', () => chooseSubscriptionTerm(sub))); actions.append(button('Удалить подписку', async () => {
           if (!confirm('Полностью удалить подписку «' + sub.name + '» у ' + item.email + ' из базы кабинета? Ссылка и связанные запросы будут удалены. История оплаты сохранится. Подключение в 3x-ui отключается отдельно.')) return;
           await api('admin_delete_subscription', { id: Number(sub.id), user_id: Number(item.id) }); await loadClients(); message('Подписка удалена из базы кабинета.');
@@ -282,7 +354,7 @@
     for (const order of data.orders) {
       const box = orderCard(order); if (order.event_id && !order.event_read_at) box.classList.add('record-new'); box.append(el('p', order.first_name + ' ' + order.last_name + ' · ' + order.email), el('p', order.telegram, 'account-muted')); if (order.payment_reference) box.append(el('p', 'Данные перевода: ' + order.payment_reference));
       if (order.event_id && !order.event_read_at) box.append(readButton(order, loadAdminOrders));
-      if (order.status === 'submitted') { const actions = el('div', null, 'order-buttons'); for (const [status, title] of [['paid', order.renewal ? 'Подтвердить оплату и продлить' : 'Подтвердить поступление'], ['rejected', 'Отклонить']]) actions.append(button(title, async () => { if (!confirm(status === 'paid' ? 'Вы проверили поступление полной суммы в Озон Банке?' + (order.renewal ? ' Срок подписки «' + order.renewal.subscription_name + '» будет продлён на ' + order.months + ' мес.' : '') : 'Отклонить заявку после сверки перевода?')) return; const result = await api('review_order', { id: order.id, status }); await loadAdminOrders(); await updateSummary(); message(status === 'paid' ? result.renewed ? 'Оплата подтверждена. Срок подписки автоматически продлён.' : 'Оплата подтверждена. Теперь выдайте подписку в этой заявке.' : 'Заявка отклонена.'); }, status === 'paid' ? 'account-primary' : 'account-secondary')); box.append(actions); }
+      if (order.status === 'submitted') { const actions = el('div', null, 'order-buttons'); for (const [status, title] of [['paid', order.renewal ? 'Подтвердить оплату и продлить' : 'Подтвердить поступление'], ['rejected', 'Отклонить']]) actions.append(button(title, async () => { if (!confirm(status === 'paid' ? 'Вы проверили поступление полной суммы в Озон Банке?' + (order.renewal ? ' Срок выбранных подписок (' + renewalItems(order).map(item => item.subscription_name).join(', ') + ') будет продлён на ' + order.months + ' мес.' : '') : 'Отклонить заявку после сверки перевода?')) return; const result = await api('review_order', { id: order.id, status }); await loadAdminOrders(); await updateSummary(); message(status === 'paid' ? result.renewed ? 'Оплата подтверждена. Срок каждой выбранной подписки автоматически продлён.' : 'Оплата подтверждена. Теперь выдайте подписку в этой заявке.' : 'Заявка отклонена.'); }, status === 'paid' ? 'account-primary' : 'account-secondary')); box.append(actions); }
       for (const sub of order.subscriptions) box.append(subscriptionCard(sub, true));
       if (order.status === 'paid' && !order.renewal) {
         const details = el('details', null, 'issue-form'); details.open = !order.subscriptions.length; details.append(el('summary', order.subscriptions.length ? 'Выдать ещё одну подписку' : 'Выдать подписку клиенту'));
@@ -498,11 +570,11 @@
   function subscriptionTermBadge(sub) {
     const badge = el('span', termText(sub, sub.remaining_seconds), 'subscription-term'); badge.dataset.termKind = sub.term_kind || 'unspecified';
     if (sub.term_kind === 'fixed' && Number.isFinite(sub.remaining_seconds)) badge.dataset.termDeadline = String(performance.now() + sub.remaining_seconds * 1000);
-    badge.dataset.expired = String(!!sub.is_expired); return badge;
+    badge.dataset.expired = String(!!sub.is_expired); badge.dataset.expiring = String(sub.term_kind === 'fixed' && sub.remaining_seconds > 0 && sub.remaining_seconds <= 7 * 86400); return badge;
   }
   function refreshTermBadges() {
     document.querySelectorAll('[data-term-deadline]').forEach(badge => {
-      const seconds = Math.max(0, Math.ceil((Number(badge.dataset.termDeadline) - performance.now()) / 1000)); const text = termText({ term_kind: 'fixed' }, seconds); if (badge.textContent !== text) badge.textContent = text; badge.dataset.expired = String(seconds <= 0);
+      const seconds = Math.max(0, Math.ceil((Number(badge.dataset.termDeadline) - performance.now()) / 1000)); const text = termText({ term_kind: 'fixed' }, seconds); if (badge.textContent !== text) badge.textContent = text; badge.dataset.expired = String(seconds <= 0); badge.dataset.expiring = String(seconds > 0 && seconds <= 7 * 86400);
       const card = badge.closest('.subscription-card'); if (seconds <= 0 && card) {
         const link = card.querySelector('.subscription-link[data-hide-expired=true]'); if (link) { link.remove(); if (!card.querySelector('.subscription-expired-note')) card.append(el('p', 'Срок подписки истёк. Для продления выберите тариф или напишите в поддержку.', 'account-note subscription-expired-note')); }
       }
