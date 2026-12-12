@@ -38,4 +38,3 @@ function clientDirectoryOverview(PDO $db): array {
  }
  return $summary;
 }
-

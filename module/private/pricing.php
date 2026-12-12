@@ -16,4 +16,3 @@ function subscriptionPricingContext(PDO $db,int $userId): array {
   'device_count'=>$subscriptions,'unit_price'=>subscriptionUnitPrice('monthly',max(1,$subscriptions)),
   'basis'=>'assigned_device_subscriptions'];
 }
-

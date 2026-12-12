@@ -21,8 +21,7 @@ jobs:
         options: --health-cmd='healthcheck.sh --connect --innodb_initialized' --health-interval=5s --health-timeout=5s --health-retries=20
     env:
       MKR_TEST_SITE: http://localhost:4201
-      MKR_TEST_DB: ${{ job.services.mysql.id }}
-      MKR_TEST_ARTIFACTS: ${{ runner.temp }}/billing-artifacts
+      MKR_TEST_ARTIFACTS: /tmp/mkr-billing-artifacts
     steps:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
@@ -43,6 +42,8 @@ jobs:
           INTERNET_CONFIG="$RUNNER_TEMP/billing-config.php" PHP_CLI_SERVER_WORKERS=4 php -S 0.0.0.0:4201 -t module > "$MKR_TEST_ARTIFACTS/php.log" 2>&1 &
           for attempt in $(seq 1 30); do if curl -sf http://localhost:4201/api/account.php?action=me > /dev/null; then break; fi; sleep 1; done
       - name: Real MariaDB and PHP integration
+        env:
+          MKR_TEST_DB: ${{ job.services.mysql.id }}
         run: python3 website-tests/billing.py
       - name: Install browser test runner
         run: |
