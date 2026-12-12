@@ -1,0 +1,34 @@
+{
+  "conclusion": "success",
+  "source_commit": "ee657367aa11d98a8532244750a310adec90bd5e",
+  "workflow_url": "https://github.com/stisvladnext3-creator/moskompremont/actions/runs/49020622723",
+  "checks": [
+    "PHP and JavaScript syntax",
+    "Real PHP/MySQL integration",
+    "Concurrent payment confirmation",
+    "Chromium desktop 1280px and mobile 390px"
+  ],
+  "files": {
+    "site/account.html": "c30275cb7236f09d3aa0eaccb508ddeb2bc4cef0a1c0d799a0dd7bd83c25d59f",
+    "site/api/account.php": "2e5b71aab73034e1ebf9c495a92432479af72691e571d69c13d352a1436860d2",
+    "site/assets/account.css": "54a35641403872f3cb166be4225bea227ec1fec00cc5b88cef4633615cda8de1",
+    "site/assets/account.js": "562166bf9176ddf6de368a52514445f78e6332facc51ad999575e94daee21025",
+    "site/private/runtime.php": "eb5618c3c571e99a0af2c4e0a57eb517ece3ac44bf393fc8af5b5f86838596fc",
+    "site/private/order-renewals.php": "4d8e316262dc97c9d89937db1ca3e2436ba0f05c1fd9fa59048c0c9b52f2e96f",
+    "site/private/pricing.php": "446c1bb6f70691c5c0ac0e681fd886a2284844510b73bc6792ea4da23d876656",
+    "site/private/client-overview.php": "9e182306fd4916e6062561e06ce8c119d531e6400fcdf9764a2ce226fcbe903f",
+    "site/private/support-tools.php": "026b0e44b8530ed8c0d8db3ea79e4d8e7f48cf222b634a40ba23d04625246d4d",
+    "site/private/migrations/010-order-renewals.sql": "c320d1af3635f2c10e1718367dc747d961ed618a4cfdb4d4e5328c3c3c0f0b09",
+    "site/private/migrations/012-batch-renewals.sql": "b1213cd41dfc0e3f288b38f4f4b57e5bb5559de9b2b63bfd5d517737e1af0163",
+    "database-update.sql": "77d963c5ad1bbbaf92c630abaddfdc6aade2aeb54351c61205aadb4a39830e3c",
+    "README.txt": "eb64065b348111820efa344120b1fbad15b1fc527fbc325090c367c0aaa732a7",
+    "previews/clients-overview-desktop.png": "dc1d660db644cf22a2858c00a2cdc6c2b378d22d4e01dc1eebbc78f179f7db57",
+    "previews/clients-overview-mobile.png": "89d9a89a746d7a9e4501f582d6e7a03ef7b512c043369b82998a5181e25d2d72",
+    "previews/batch-renewal-mobile.png": "22f387aea437f4dbdbbb03bf9e7fb08fc73b877a080b40913b2072d60e253e46"
+  },
+  "archive": {
+    "filename": "moskompremont-clients-renewals-update.zip",
+    "bytes": 537929,
+    "sha256": "fe6ce0c03d04e2eca0f231c6ae87b9451e0f4d55523ab2835d2241b124d9d29d"
+  }
+}
