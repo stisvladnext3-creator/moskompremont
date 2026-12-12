@@ -126,7 +126,7 @@ for person, count in [('alice', 2), ('bob', 3), ('routeronly', 1)]:
     for i in range(count):
         admin.call('admin_assign_router_key', {'user_id': people[person][1],
             'label': person + '-router-' + str(i), 'key_format': 'connection',
-            'key_value': 'vless://11111111-1111-4111-8111-111111111111@fixture.example:443?encryption=none&type=tcp'})
+            'key_value': f'vless://11111111-1111-4111-8111-{people[person][1]:06d}{i:06d}@fixture.example:443?encryption=none&type=tcp'})
 admin.call('admin_account_delete', {'id': people['removed'][1], 'resources': 'release'})
 
 directory = admin.call('admin_clients')
