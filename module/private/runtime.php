@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__.'/notifications.php';
 require_once __DIR__.'/pricing.php';
+require_once __DIR__.'/router-installation.php';
 require_once __DIR__.'/client-overview.php';
 class AccountError extends RuntimeException { public function __construct(string $message,public int $httpStatus=400){parent::__construct($message);} }
 function problem(string $message,int $status=400): never {throw new AccountError($message,$status);}
@@ -90,7 +91,9 @@ function importCsv(string $csv): array {
 }
 
 function withOrderSubscriptions(PDO $db,array $orders,bool $admin=false): array {
+ $installations=installationOrders($db,array_column($orders,'id'));
  foreach($orders as &$order) {
+  $order['installation']=$installations[$order['id']] ?? null;
   $order['months']=orderMonths($db,$order['id']);
   $order['renewal']=orderRenewal($db,$order['id']);
   try {$order['deleted_subscriptions']=query($db,'SELECT name,deleted_at FROM internet_order_deleted_subscriptions WHERE order_id=? ORDER BY deleted_at,name',[$order['id']])->fetchAll();}

@@ -57,3 +57,11 @@
 .renewal-choice:has(input:checked){border-color:#59cbe8;background:#112d3b}.renewal-choice:has(input:disabled){opacity:.65}.renewal-choice:focus-within{outline:2px solid #79d7ef;outline-offset:1px}
 .renewal-order-items{font-size:13px;line-height:1.8;overflow-wrap:anywhere;padding-left:22px}#order-pricing-basis{line-height:1.8;overflow-wrap:anywhere}
 @media(max-width:650px){.client-overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.client-metric{padding:12px}.client-metric-value{font-size:23px}.client-expiry-previews{grid-template-columns:1fr}.renewal-selector{padding:10px}.renewal-selector .order-buttons button{font-size:12px;padding:9px 11px}}
+
+.account-page .password-link{background:none;color:#80dff4;padding:10px 0;border:none;text-decoration:underline;text-underline-offset:4px;cursor:pointer;font:inherit;font-size:14px}
+#login-form .password-link{display:block;margin:10px auto 0}
+.account-page dialog.password-dialog{position:fixed;inset:0;margin:auto;max-width:min(460px,92vw);width:100%;max-height:90vh;overflow:auto;background:#111322;color:#edf4ff;padding:24px;box-sizing:border-box}
+.password-dialog::backdrop{background:#030612c9}
+.account-page dialog.password-dialog:not([open]){display:none}
+.recovery-banner{border-color:#468998;background:#10252f}
+#password-section,.recovery-banner{margin-bottom:20px}

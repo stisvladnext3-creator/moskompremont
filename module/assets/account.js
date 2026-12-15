@@ -37,17 +37,54 @@
     toggle.addEventListener('click', event => { event.preventDefault(); const visible = input.type === 'password'; input.type = visible ? 'text' : 'password'; toggle.textContent = visible ? 'Скрыть' : 'Показать'; toggle.setAttribute('aria-label', visible ? 'Скрыть пароль' : 'Показать пароль'); toggle.setAttribute('aria-pressed', String(visible)); });
     passwordToggles.push({ input, toggle }); form.addEventListener('reset', maskPasswords);
   }
+  const recovery = $('recovery-dialog'), recoveryForm = $('recovery-form'), passwordForm = $('password-form');
+  $('forgot-password').onclick = () => {
+    recoveryForm.reset(); $('recovery-result').hidden = true;
+    recoveryForm.elements.email.value = $('login-form').elements.email.value;
+    recovery.showModal(); recoveryForm.elements.email.focus();
+  };
+  $('recovery-close').onclick = () => recovery.close();
+  recoveryForm.onsubmit = async event => {
+    event.preventDefault();
+    const submit = event.submitter, output = $('recovery-result'), email = recoveryForm.elements.email.value.trim();
+    submit.disabled = true; output.hidden = false; output.textContent = 'Отправляем запрос…';
+    try {
+      await api('forgot_password', { email });
+      output.textContent = 'Если аккаунт зарегистрирован, письмо с новым паролем придёт на эту почту. Проверьте также папку «Спам». Повторить запрос можно через минуту.';
+      $('login-form').elements.email.value = email; $('login-form').elements.password.value = '';
+    } catch (error) { if (!error.stale) output.textContent = error.message; }
+    finally { submit.disabled = false; }
+  };
+  function closePasswordForm() { passwordForm.reset(); $('password-section').hidden = true; }
+  $('open-password').onclick = $('recommend-change').onclick = () => {
+    $('password-section').hidden = false; passwordForm.elements.current_password.focus();
+    $('password-section').scrollIntoView({ block: 'center', behavior: 'smooth' });
+  };
+  $('cancel-password').onclick = closePasswordForm;
+  $('recommend-later').onclick = event => run(event.target, async () => {
+    await api('password_later', {}); $('password-recommendation').hidden = true; closePasswordForm();
+  });
+  passwordForm.onsubmit = event => {
+    event.preventDefault();
+    run(event.submitter, async () => {
+      const fields = Object.fromEntries(new FormData(passwordForm));
+      if (fields.new_password !== fields.confirmation) throw Error('Новые пароли не совпадают.');
+      await api('change_password', fields); closePasswordForm(); $('password-recommendation').hidden = true;
+      message('Пароль изменён. На других устройствах войдите заново.'); $('account-message').scrollIntoView({ block: 'center' });
+    });
+  };
   function authTab(register) { maskPasswords(); $('login-form').hidden = register; $('register-form').hidden = !register; $('login-tab').setAttribute('aria-pressed', String(!register)); $('register-tab').setAttribute('aria-pressed', String(register)); message(''); }
   $('login-tab').onclick = () => authTab(false); $('register-tab').onclick = () => authTab(true);
   $('has-subscriptions').onchange = e => { $('registration-subscriptions').hidden = !e.target.checked; $('existing-subscriptions').disabled = !e.target.checked; $('existing-subscriptions').required = e.target.checked; };
   for (const action of ['login', 'register']) $(action + '-form').onsubmit = event => {
     event.preventDefault(); run(event.submitter, async () => {
       const data = Object.fromEntries(new FormData(event.target)); data.remember = event.target.elements.remember.checked; if (action === 'register') data.has_existing_subscriptions = $('has-subscriptions').checked;
-      const result = await api(action, data); user = result.user; authEpoch++; event.target.reset(); $('registration-subscriptions').hidden = true; $('existing-subscriptions').disabled = true; $('existing-subscriptions').required = false;
+      const result = await api(action, data); user = result.user; $('password-recommendation').hidden = !result.recommend_change; authEpoch++; event.target.reset(); $('registration-subscriptions').hidden = true; $('existing-subscriptions').disabled = true; $('existing-subscriptions').required = false;
       await showCabinet(); message(action === 'register' ? 'Аккаунт создан. Найденные подписки уже в разделе «Мои подписки».' : 'Вы вошли в кабинет.');
     });
   };
   function signedOut() {
+    closePasswordForm(); $('password-recommendation').hidden = true; recoveryForm.reset(); window.MKRInstallation.clear();
     orderPricing = null; batchRenewalsReady = false; clientDirectoryRequest++;
     $('order-renewal-subscriptions').replaceChildren(); $('clients-overview').replaceChildren(); $('clients-total').textContent = '';
     authEpoch++; clearRouterDeviceCodes(); $('router-devices-list').replaceChildren(); $('admin-router-devices-list').replaceChildren(); $('admin-device-user').replaceChildren(new Option('Выберите клиента', '')); $('router-device-source').replaceChildren(); $('admin-router-device-source').replaceChildren(); user = null; conversation = null; clearSubscriptionHostPreview(); notificationPage = 0; notificationBaseline = null; templates.clear(); pushInfo = null; $('notification-toast').hidden = true; $('notifications-unread').hidden = $('notifications-tab-unread').hidden = true; $('reply-template-tools').hidden = true; clearRouterHostPreview(); setKeeneticVisibility(false); clearKeeneticManagement(); keeneticUsersLoaded = false; $('monitor-token-value').value = ''; $('monitor-token-box').hidden = true; $('monitor-form').reset(); $('service-notice-form').reset(); $('service-notice-preview').textContent = ''; $('service-notice-saved').textContent = ''; $('auth-section').hidden = false; $('cabinet-section').hidden = true; $('conversation').hidden = true;
@@ -61,7 +98,7 @@
     $('profile-name').textContent = user.first_name + ' ' + user.last_name; $('profile-contact').textContent = user.email + ' · ' + user.telegram;
     $('client-mode').hidden = !user.is_admin; $('admin-mode').hidden = !user.is_admin;
     $('payment-unavailable').hidden = payment.available; total();
-    mode = user.is_admin ? 'admin' : 'client'; if (location.hash === '#payment') { mode = 'client'; clientTab = 'payments'; } if (location.hash === '#instructions') { mode = 'client'; clientTab = 'instructions'; } if (['#servers', '#service-status'].includes(location.hash)) { mode = 'client'; clientTab = 'servers'; }
+    mode = user.is_admin ? 'admin' : 'client'; if (['#router','#router-lifetime','#router-monthly'].includes(location.hash)) { $('order-purpose').value = 'router'; clientTab = 'payments'; mode = 'client'; } if (location.hash === '#payment') { mode = 'client'; clientTab = 'payments'; } if (location.hash === '#instructions') { mode = 'client'; clientTab = 'instructions'; } if (['#servers', '#service-status'].includes(location.hash)) { mode = 'client'; clientTab = 'servers'; }
     await loadKeenetic(); if (location.hash === '#keenetic') { mode = 'client'; clientTab = 'keenetic'; }
     if (location.hash === '#notifications' || new URLSearchParams(location.search).has('notification')) { mode = 'client'; clientTab = 'notifications'; }
     if (clientTab === 'keenetic' && !keeneticEnabled) clientTab = 'subscriptions';
@@ -152,7 +189,17 @@
   }
   $('refresh-subscriptions').onclick = e => run(e.target, loadSubscriptions);
   $('claim-form').onsubmit = e => { e.preventDefault(); run(e.submitter, async () => { await api('claim_subscriptions', { names: e.target.elements.names.value }); e.target.reset(); await loadSubscriptions(); message('Запрос обработан. Найденные подписки добавлены в кабинет.'); }); };
+  window.MKRInstallation.connect(address => api('router_quote', { address }));
+  $('router-installation').addEventListener('quotechange', total);
   function total() {
+    const router = $('order-purpose').value === 'router';
+    $('router-installation').hidden = !router; $('subscription-fields').hidden = router;
+    $('order-form').elements.devices.disabled = router;
+    $('order-submit').textContent = router ? 'Оформить роутер и перейти к оплате' : 'Перейти к оплате';
+    if (router) {
+      $('order-submit').disabled = !payment.available || !window.MKRInstallation.selected();
+      return;
+    }
     const renewal = $('order-purpose').value === 'renew';
     $('order-renewal-label').hidden = !renewal; $('order-renewal-label').disabled = !renewal;
     $('order-renewal-note').hidden = !renewal;
@@ -177,16 +224,30 @@
   $('renewals-clear').onclick = () => { $('order-renewal-subscriptions').querySelectorAll('input').forEach(input => input.checked = false); total(); };
   $('order-form').oninput = total; total();
   $('order-form').onsubmit = e => { e.preventDefault(); run(e.submitter, async () => {
+    if ($('order-purpose').value === 'router') {
+      const selection = window.MKRInstallation.selected();
+      if (!selection) throw Error('Сначала рассчитайте стоимость выезда.');
+      await api('create_order', selection);
+      window.MKRInstallation.clear(); await loadOrders();
+      message('Заявка на роутер создана. Проверьте адрес и сумму перед оплатой.');
+      $('orders-list').scrollIntoView({ behavior: 'smooth' }); return;
+    }
     const renewal = $('order-purpose').value === 'renew', ids = renewal ? selectedRenewalIds() : [];
     if (renewal && (!ids.length || ids.length > 100)) throw Error('Выберите от 1 до 100 подписок для продления.');
     await api('create_order', { purpose: renewal ? 'renew' : 'new', plan: e.target.elements.plan.value, devices: renewal ? ids.length : Number(e.target.elements.devices.value), months: e.target.elements.plan.value === 'monthly' ? Number(e.target.elements.months.value) : 1, renewal_subscription_ids: ids });
     await loadOrders(); message(renewal ? 'Заявка на продление создана. Срок каждой выбранной подписки добавится после подтверждения оплаты администратором.' : 'Заявка создана. Оплатите по QR-коду или кнопкой «Перейти в банк» ниже.'); $('orders-list').scrollIntoView({ behavior: 'smooth' });
-  }); };
+  }).finally(total); };
   function renewalItems(order) { return order.renewal ? order.renewal.items || [order.renewal] : []; }
   function orderCard(order) {
     const box = el('article', null, 'account-order'), items = renewalItems(order); box.dataset.orderId = order.id;
-    const title = order.renewal ? (items.length === 1 ? 'Продление «' + items[0].subscription_name + '»' : 'Продление подписок: ' + items.length) + ' на ' + (order.months || 1) + ' мес.' : order.plan === 'monthly' ? 'Подписка на ' + (order.months || 1) + ' мес.' : 'Навсегда';
+    const title = order.installation ? 'Роутер под ключ · ' + (order.plan === 'monthly' ? 'Помесячная подписка' : 'Бессрочная подписка') : order.renewal ? (items.length === 1 ? 'Продление «' + items[0].subscription_name + '»' : 'Продление подписок: ' + items.length) + ' на ' + (order.months || 1) + ' мес.' : order.plan === 'monthly' ? 'Подписка на ' + (order.months || 1) + ' мес.' : 'Навсегда';
     box.append(el('h3', title + ' · ' + order.devices + ' устр. · ' + money(order.amount)), el('p', 'Заявка ' + order.id, 'account-muted'), el('span', orderStatus[order.status] || order.status, 'status-badge status-' + order.status));
+    if (order.installation) {
+      const item = order.installation;
+      box.append(el('p', 'Адрес установки — ' + item.address, 'installation-order-address'),
+        el('p', 'Роутер с установкой ' + money(item.base_price) + ' · Выезд ' + money(item.travel_fee) + (Number(item.distance_km) ? ' (' + item.distance_km + ' км за МКАД)' : ' (в пределах МКАД)'), 'account-note'));
+      if (order.status === 'paid') box.append(el('p', 'Оплата подтверждена. Согласуйте время установки.', 'account-note'));
+    }
     if (items.length) {
       const list = el('ul', null, 'renewal-order-items');
       for (const item of items) list.append(el('li', item.subscription_name + (item.applied_at ? ' — продлена до ' + date(item.new_expires_at) : ' — продление на ' + (order.months || 1) + ' мес.')));
@@ -212,7 +273,7 @@
     total();
   }
   async function loadOrders() {
-    const [data, catalog] = await Promise.all([api('orders'), api('subscriptions')]); orderPricing = data.pricing || null; batchRenewalsReady = data.batch_renewals_ready === true; renewalChoices(catalog.subscriptions); $('orders-list').replaceChildren(); if (!data.orders.length) $('orders-list').append(el('p', 'У вас пока нет заявок.', 'account-muted'));
+    const [data, catalog] = await Promise.all([api('orders'), api('subscriptions')]); orderPricing = data.pricing || null; batchRenewalsReady = data.batch_renewals_ready === true; window.MKRInstallation.restore(data.installation_quote); renewalChoices(catalog.subscriptions); $('orders-list').replaceChildren(); if (!data.orders.length) $('orders-list').append(el('p', 'У вас пока нет заявок.', 'account-muted'));
     for (const order of data.orders) {
       const box = orderCard(order);
       if (order.status === 'created' && payment.available) {
@@ -221,10 +282,10 @@
         const image = el('img'); image.src = payment.qr_image; image.alt = 'QR-код оплаты в Озон Банке'; image.className = 'payment-qr'; box.append(image);
         const a = el('a', 'Открыть QR-код в отдельной вкладке'); a.href = payment.qr_image; a.target = '_blank'; a.rel = 'noopener'; box.append(a, el('p', 'Получатель: ' + payment.recipient), el('p', 'Проверьте получателя и введите точную сумму. ' + payment.note, 'account-note'));
         const form = el('form'), label = el('label', 'Данные перевода для сверки'), input = el('input'); input.name = 'reference'; input.required = true; input.minLength = 4; input.maxLength = 500; input.placeholder = 'Например: 15:20, телефон 3015'; label.append(input);
-        const submit = el('button', 'Я оплатил — отправить на проверку', 'account-primary'); submit.type = 'submit'; form.append(label, submit); form.onsubmit = e => { e.preventDefault(); run(submit, async () => { await api('submit_payment', { id: order.id, reference: input.value }); await loadOrders(); message(order.renewal ? 'Вы сообщили об оплате. После проверки срок каждой выбранной подписки увеличится автоматически.' : 'Вы сообщили об оплате. Администратору создано уведомление; после проверки он выдаст подписку.'); }); }; box.append(form);
+        const submit = el('button', 'Я оплатил — отправить на проверку', 'account-primary'); submit.type = 'submit'; form.append(label, submit); form.onsubmit = e => { e.preventDefault(); run(submit, async () => { await api('submit_payment', { id: order.id, reference: input.value }); await loadOrders(); message(order.installation ? 'Вы сообщили об оплате роутера. После проверки с вами свяжутся для согласования выезда.' : order.renewal ? 'Вы сообщили об оплате. После проверки срок каждой выбранной подписки увеличится автоматически.' : 'Вы сообщили об оплате. Администратору создано уведомление; после проверки он выдаст подписку.'); }); }; box.append(form);
       }
       if (order.status === 'submitted') box.append(el('p', 'Ожидайте проверки поступления. Повторно платить не нужно.', 'account-muted'));
-      if (order.status === 'paid' && !order.subscriptions.length && !order.renewal) box.append(el('p', order.deleted_subscriptions?.length ? 'Подписка удалена администратором. История оплаты сохранена.' : order.revoked_subscriptions?.length ? 'Привязка подписки снята администратором. История оплаты сохранена.' : 'Оплата подтверждена. Ожидайте выдачи подписки администратором.', 'account-note'));
+      if (order.status === 'paid' && !order.installation && !order.subscriptions.length && !order.renewal) box.append(el('p', order.deleted_subscriptions?.length ? 'Подписка удалена администратором. История оплаты сохранена.' : order.revoked_subscriptions?.length ? 'Привязка подписки снята администратором. История оплаты сохранена.' : 'Оплата подтверждена. Ожидайте выдачи подписки администратором.', 'account-note'));
       for (const sub of order.subscriptions) box.append(subscriptionCard(sub));
       if (order.status === 'rejected') box.append(el('p', 'Свяжитесь с поддержкой для сверки перевода перед повторной оплатой.', 'account-muted'));
       $('orders-list').append(box);
@@ -354,9 +415,10 @@
     for (const order of data.orders) {
       const box = orderCard(order); if (order.event_id && !order.event_read_at) box.classList.add('record-new'); box.append(el('p', order.first_name + ' ' + order.last_name + ' · ' + order.email), el('p', order.telegram, 'account-muted')); if (order.payment_reference) box.append(el('p', 'Данные перевода: ' + order.payment_reference));
       if (order.event_id && !order.event_read_at) box.append(readButton(order, loadAdminOrders));
-      if (order.status === 'submitted') { const actions = el('div', null, 'order-buttons'); for (const [status, title] of [['paid', order.renewal ? 'Подтвердить оплату и продлить' : 'Подтвердить поступление'], ['rejected', 'Отклонить']]) actions.append(button(title, async () => { if (!confirm(status === 'paid' ? 'Вы проверили поступление полной суммы в Озон Банке?' + (order.renewal ? ' Срок выбранных подписок (' + renewalItems(order).map(item => item.subscription_name).join(', ') + ') будет продлён на ' + order.months + ' мес.' : '') : 'Отклонить заявку после сверки перевода?')) return; const result = await api('review_order', { id: order.id, status }); await loadAdminOrders(); await updateSummary(); message(status === 'paid' ? result.renewed ? 'Оплата подтверждена. Срок каждой выбранной подписки автоматически продлён.' : 'Оплата подтверждена. Теперь выдайте подписку в этой заявке.' : 'Заявка отклонена.'); }, status === 'paid' ? 'account-primary' : 'account-secondary')); box.append(actions); }
+      if (order.status === 'submitted') { const actions = el('div', null, 'order-buttons'); for (const [status, title] of [['paid', order.renewal ? 'Подтвердить оплату и продлить' : 'Подтвердить поступление'], ['rejected', 'Отклонить']]) actions.append(button(title, async () => { if (!confirm(status === 'paid' ? 'Вы проверили поступление полной суммы в Озон Банке?' + (order.renewal ? ' Срок выбранных подписок (' + renewalItems(order).map(item => item.subscription_name).join(', ') + ') будет продлён на ' + order.months + ' мес.' : '') : 'Отклонить заявку после сверки перевода?')) return; const result = await api('review_order', { id: order.id, status }); await loadAdminOrders(); await updateSummary(); message(status === 'paid' ? order.installation ? 'Оплата роутера подтверждена. Согласуйте выезд с клиентом.' : result.renewed ? 'Оплата подтверждена. Срок каждой выбранной подписки автоматически продлён.' : 'Оплата подтверждена. Теперь выдайте подписку в этой заявке.' : 'Заявка отклонена.'); }, status === 'paid' ? 'account-primary' : 'account-secondary')); box.append(actions); }
       for (const sub of order.subscriptions) box.append(subscriptionCard(sub, true));
-      if (order.status === 'paid' && !order.renewal) {
+      if (order.status === 'paid' && order.installation) box.append(button('Выдать ключ роутера', () => chooseRouterKeyRecipient({ id: order.user_id, email: order.email })));
+      if (order.status === 'paid' && !order.installation && !order.renewal) {
         const details = el('details', null, 'issue-form'); details.open = !order.subscriptions.length; details.append(el('summary', order.subscriptions.length ? 'Выдать ещё одну подписку' : 'Выдать подписку клиенту'));
         const form = el('form'), nameLabel = el('label', 'Название подписки'), name = el('input'); name.name = 'name'; name.required = true; name.maxLength = 100; name.placeholder = 'VPN5089'; nameLabel.append(name);
         const urlLabel = el('label', 'Подписочная ссылка'), url = el('textarea'); url.name = 'url'; url.rows = 2; url.maxLength = 8192; url.placeholder = 'Вставьте ссылку или оставьте пустым для выбора из базы по названию'; urlLabel.append(url);
@@ -817,5 +879,5 @@
   $('push-retry').onclick = e => run(e.target, async () => { const data = await api('admin_push_retry', {}); await loadAdminPush(); message(data.ready ? 'Принято push-сервисом: ' + data.sent + '. Ошибок: ' + data.failed + '.' : 'Сначала включите push и проверьте требования PHP.'); });
 
   setInterval(async () => { if (!user || document.hidden) return; try { if (conversation) await loadConversation(); else { await updateSummary(); if (mode === 'client' && clientTab === 'support') await loadTickets(false); if (mode === 'admin' && adminTab === 'support') await loadTickets(true); if (mode === 'client' && clientTab === 'notifications') await loadNotifications(); } } catch (e) { if (e.status === 401) message('Сессия завершена. Войдите снова.', true); } }, 20000);
-  (async () => { try { const data = await api('me'); user = data.user; authEpoch++; payment = data.payment; await showCabinet(); if (!user && new URLSearchParams(location.search).get('mode') === 'register') authTab(true); } catch (e) { message(e.message, true); document.querySelectorAll('#auth-section button[type=submit]').forEach(b => b.disabled = true); } })();
+  (async () => { try { const data = await api('me'); user = data.user; $('password-recommendation').hidden = !data.recommend_change; authEpoch++; payment = data.payment; await showCabinet(); if (!user && new URLSearchParams(location.search).get('mode') === 'register') authTab(true); } catch (e) { message(e.message, true); document.querySelectorAll('#auth-section button[type=submit]').forEach(b => b.disabled = true); } })();
 })();

@@ -15,6 +15,7 @@ function answer(array $body,int $status=200): never {
  $GLOBALS['internet_json_replied']=true;cleanJsonOutput();http_response_code($status);echo $payload;exit;
 }
 require_once dirname(__DIR__).'/private/runtime.php';
+require_once dirname(__DIR__).'/private/password-recovery.php';
 require_once dirname(__DIR__).'/private/monitoring.php';
 require_once dirname(__DIR__).'/private/keenetic.php';
 require_once dirname(__DIR__).'/private/service-notice.php';
@@ -31,7 +32,7 @@ try {
  $db=new PDO($config['dsn'],$config['db_user'],$config['db_password'],[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC,PDO::ATTR_EMULATE_PREPARES=>false]);query($db,"SET time_zone='+00:00'");
  $user=accountSessionUser($db,$config);$_SESSION['last_seen']=time();$_SESSION['csrf'] ??=bin2hex(random_bytes(32));
  $action=$_GET['action'] ?? 'me';$method=$_SERVER['REQUEST_METHOD'];
- $writes=['router_device_create','router_device_revoke','router_device_replace','admin_router_device_create','admin_router_device_revoke','admin_router_device_replace','register','login','logout','create_order','submit_payment','review_order','claim_subscriptions','issue_subscription','import_subscriptions','resolve_claim','create_ticket','reply_ticket','read_ticket','set_ticket_status','read_event','mail_test','mail_retry','unassign_subscription','direct_assign_subscriptions','admin_assign_router_key','admin_unassign_router_key','admin_monitor_save','admin_monitor_token','admin_delete_router_key','admin_keenetic_access','admin_keenetic_upload','admin_keenetic_delete','admin_service_notice_save','admin_router_host_preview','admin_router_host_apply','admin_subscription_host_preview','admin_subscription_host_apply','admin_delete_subscription','admin_subscription_term_save','notification_read','admin_template_save','admin_template_delete','push_subscribe','push_unsubscribe','push_device_status','admin_push_setup','admin_push_save','admin_push_retry','admin_account_password','admin_account_delete'];
+ $writes=['forgot_password','change_password','password_later','router_quote','router_device_create','router_device_revoke','router_device_replace','admin_router_device_create','admin_router_device_revoke','admin_router_device_replace','register','login','logout','create_order','submit_payment','review_order','claim_subscriptions','issue_subscription','import_subscriptions','resolve_claim','create_ticket','reply_ticket','read_ticket','set_ticket_status','read_event','mail_test','mail_retry','unassign_subscription','direct_assign_subscriptions','admin_assign_router_key','admin_unassign_router_key','admin_monitor_save','admin_monitor_token','admin_delete_router_key','admin_keenetic_access','admin_keenetic_upload','admin_keenetic_delete','admin_service_notice_save','admin_router_host_preview','admin_router_host_apply','admin_subscription_host_preview','admin_subscription_host_apply','admin_delete_subscription','admin_subscription_term_save','notification_read','admin_template_save','admin_template_delete','push_subscribe','push_unsubscribe','push_device_status','admin_push_setup','admin_push_save','admin_push_retry','admin_account_password','admin_account_delete'];
  if (in_array($action,$writes,true)) {
   if ($method!=='POST')problem('Требуется POST.',405);
   if (rtrim($_SERVER['HTTP_ORIGIN'] ?? '','/')!==rtrim($config['origin'],'/'))problem('Недопустимый источник запроса.',403);
@@ -59,7 +60,12 @@ try {
   try {if(!empty($GLOBALS['internet_push_queued']))sendClientPush($db,$config,20);if(!empty($GLOBALS['internet_mail_queued']))sendPendingMail($db,$config,1);}catch(Throwable $e){error_log('Internet mail: queue processing failed.');}
   finally {while(ob_get_level()>$level){if(!@ob_end_clean())break;}}
  });
- if ($action==='me')answer(['user'=>$user?publicUser($user,$config):null,'csrf'=>$_SESSION['csrf'],'payment'=>payment($config),'version'=>17,'photo_limits'=>photoLimits()]);
+ if ($action==='me')answer(['user'=>$user?publicUser($user,$config):null,'csrf'=>$_SESSION['csrf'],'payment'=>payment($config),'recommend_change'=>$user&&($_SESSION['recommend_change'] ?? null)===(int)$user['id'],'version'=>18,'photo_limits'=>photoLimits()]);
+ if($action==='router_quote')answer(['quote'=>quoteRouterInstallation($db,$config,$body)]);
+ if($action==='forgot_password'){
+  requestAccountPassword($db,$config,$body);
+  answer(['ok'=>true]);
+ }
  if ($action==='register') {
   limitRate($db,'register',10);$first=field($body,'first_name',320);$last=field($body,'last_name',320);
   if (!$first || !$last || preg_match_all('/./u',$first)>80 || preg_match_all('/./u',$last)>80)problem('Укажите имя и фамилию (до 80 символов).');
@@ -77,15 +83,28 @@ try {
  }
  if ($action==='login') {
   limitRate($db,'login',25);$email=strtolower(field($body,'email',254));$password=$body['password'] ?? '';
-  if (!is_string($password) || strlen($password)>72)problem('Неверная почта или пароль.',401);
+  if (!is_string($password) || str_contains($password,"\0") || strlen($password)>72)problem('Неверная почта или пароль.',401);
   $found=query($db,'SELECT * FROM internet_users WHERE email=?',[$email])->fetch();$dummy='$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2uheWG/igi';$valid=password_verify($password,$found['password_hash'] ?? $dummy);
+  $recovered=false;
+  if($found&&!$valid){
+   $activated=activateRecoveryPassword($db,$found,$password);
+   if($activated){$found=$activated;$valid=true;$recovered=true;}
+  }
   if (!$found || !$valid || authState($db,(int)$found['id'])['deleted_at']!==null)problem('Неверная почта или пароль.',401);
-  if (password_needs_rehash($found['password_hash'],PASSWORD_DEFAULT)){$found['password_hash']=password_hash($password,PASSWORD_DEFAULT);query($db,'UPDATE internet_users SET password_hash=? WHERE id=?',[$found['password_hash'],$found['id']]);}
-  establishAccountSession($db,$config,$found,($body['remember'] ?? false)===true);answer(['user'=>publicUser($found,$config),'csrf'=>$_SESSION['csrf']]);
+  if (password_needs_rehash($found['password_hash'],PASSWORD_DEFAULT)){
+   $hash=password_hash($password,PASSWORD_DEFAULT);
+   if(!query($db,'UPDATE internet_users SET password_hash=? WHERE id=? AND password_hash=?',[$hash,$found['id'],$found['password_hash']])->rowCount())problem('Повторите вход с действующим паролем.',409);
+   $found['password_hash']=$hash;
+  }
+  establishAccountSession($db,$config,$found,($body['remember'] ?? false)===true);
+  if($recovered)$_SESSION['recommend_change']=(int)$found['id'];else unset($_SESSION['recommend_change']);
+  answer(['user'=>publicUser($found,$config),'recommend_change'=>$recovered,'csrf'=>$_SESSION['csrf']]);
  }
  if ($action==='logout'){forgetRemember($db,$config);$_SESSION=[];session_regenerate_id(true);$_SESSION['csrf']=bin2hex(random_bytes(32));answer(['ok'=>true,'csrf'=>$_SESSION['csrf']]);}
  if (!$user)problem('Сначала войдите в кабинет.',401);$userId=(int)$user['id'];$admin=publicUser($user,$config)['is_admin'];
  if (str_starts_with($action,'admin_') || in_array($action,['review_order','issue_subscription','import_subscriptions','resolve_claim','set_ticket_status','read_event','mail_test','mail_retry','unassign_subscription','direct_assign_subscriptions'],true)) {if (!$admin)problem('Нет доступа.',403);}
+ if($action==='change_password')answer(changeOwnPassword($db,$config,$userId,$body));
+ if($action==='password_later'){unset($_SESSION['recommend_change']);answer(['ok'=>true]);}
  require __DIR__.'/../private/client-actions.php';
  if ($action==='admin_subscription_term_save')answer(saveSubscriptionTerm($db,$body,$userId));
  if ($action==='admin_subscription_terms') {
@@ -214,10 +233,11 @@ try {
   notifyAdmin($db,$config,'claim:'.bin2hex(random_bytes(12)),'subscription',$userId,'Запрос подписок от клиента #'.$userId,contactText($user)."\nНазвания: ".implode(', ',$names),null,false);$db->commit();answer(['ok'=>true]);
  }
  if ($action==='orders') {
-  $rows=query($db,'SELECT * FROM internet_orders WHERE user_id=? ORDER BY created_at DESC,id DESC LIMIT 100',[$userId])->fetchAll();answer(['orders'=>withOrderSubscriptions($db,$rows),'pricing'=>subscriptionPricingContext($db,$userId),'batch_renewals_ready'=>batchOrderRenewalsReady($db)]);
+  $rows=query($db,'SELECT * FROM internet_orders WHERE user_id=? ORDER BY created_at DESC,id DESC LIMIT 100',[$userId])->fetchAll();answer(['orders'=>withOrderSubscriptions($db,$rows),'pricing'=>subscriptionPricingContext($db,$userId),'batch_renewals_ready'=>batchOrderRenewalsReady($db),'installation_quote'=>currentInstallationQuote()]);
  }
  if ($action==='create_order') {
   limitRate($db,'orders',30,$userId);if (!payment($config)['available'])problem('Владелец ещё не добавил реквизиты оплаты.',503);
+  if(($body['purpose'] ?? null)==='router')answer(createInstallationOrder($db,$userId,$body),201);
   $plan=field($body,'plan',20);if(!in_array($plan,['monthly','lifetime'],true))problem('Выберите тариф.');
   $renewalIds=orderRenewalIds($body,$plan);$devices=$renewalIds?count($renewalIds):($body['devices'] ?? null);
   if(!$renewalIds&&(!is_int($devices)||$devices<1||$devices>20))problem('Выберите от 1 до 20 устройств.');
@@ -239,7 +259,11 @@ try {
   $db->beginTransaction();$order=query($db,'SELECT * FROM internet_orders WHERE id=? AND user_id=? FOR UPDATE',[$id,$userId])->fetch();if (!$order || $order['status']!=='created')problem('Заявка не найдена или уже отправлена.',409);
   query($db,"UPDATE internet_orders SET status='submitted',payment_reference=?,submitted_at=CURRENT_TIMESTAMP WHERE id=?",[$reference,$id]);
   $renewal=orderRenewal($db,$id);
-  notifyAdmin($db,$config,'payment:'.$id,'payment',$userId,'Клиент сообщил об оплате',contactText($user)."\nЗаявка: $id".($renewal?"\nПродление подписок: ".implode(', ',array_column($renewal['items'],'subscription_name')):"\nНовая подписка")."\nТариф: ".($order['plan']==='monthly'?'На '.orderMonths($db,$id).' мес.':'Навсегда')."\nУстройств: ".$order['devices']."\nСумма: ".$order['amount']." ₽\nДанные перевода: ".$reference."\n\nПроверьте поступление в Озон Банке. Нажатие кнопки клиентом не подтверждает оплату.",$id);
+  $install=installationOrders($db,[$id])[$id] ?? null;
+  $details=$install?"Роутер под ключ\nАдрес: ".$install['address']."\nОт МКАД: ".$install['distance_km']." км\nДоплата за выезд: ".$install['travel_fee']." ₽":
+    ($renewal?'Продление подписок: '.implode(', ',array_column($renewal['items'],'subscription_name')):'Новая подписка');
+  $tariff=$order['plan']==='lifetime'?'Навсегда':($install?'Помесячная подписка':'На '.orderMonths($db,$id).' мес.');
+  notifyAdmin($db,$config,'payment:'.$id,'payment',$userId,'Клиент сообщил об оплате',contactText($user)."\nЗаявка: $id\n".$details."\nТариф: ".$tariff."\nУстройств: ".$order['devices']."\nСумма: ".$order['amount']." ₽\nДанные перевода: ".$reference."\n\nПроверьте поступление в Озон Банке. Нажатие кнопки клиентом не подтверждает оплату.",$id);
   $db->commit();answer(['ok'=>true]);
  }
  if ($action==='review_order') {
@@ -251,6 +275,7 @@ try {
  if ($action==='issue_subscription') {
   $id=field($body,'order_id',32);$name=subscriptionName(field($body,'name',100));$url=field($body,'url',8192);if ($url!=='')$url=subscriptionUrl($url);
   $db->beginTransaction();$order=query($db,'SELECT * FROM internet_orders WHERE id=? FOR UPDATE',[$id])->fetch();if (!$order || $order['status']!=='paid')problem('Сначала подтвердите поступление оплаты.',409);
+  if(installationOrders($db,[$id]))problem('Для этого заказа назначьте ключ роутера в карточке клиента.',409);
   if(orderRenewal($db,$id))problem('Это заявка на продление. Срок добавляется при подтверждении оплаты; выдавать новую ссылку не требуется.',409);
   activeAccount($db,(int)$order['user_id'],true);
   $sub=query($db,'SELECT * FROM internet_subscriptions WHERE name=? FOR UPDATE',[$name])->fetch();

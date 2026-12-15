@@ -51,9 +51,20 @@ function notifyAdmin(PDO $db,array $config,string $key,string $type,int $userId,
  $db->prepare('INSERT INTO internet_mail_outbox(event_id,recipient,subject,body) VALUES (?,?,?,?)')->execute([$eventId,$recipient,$title,$emailBody]);
  $GLOBALS['internet_mail_queued']=true;
 }
+function accountMailer(array $settings): \PHPMailer\PHPMailer\PHPMailer {
+ foreach (['Exception','SMTP','PHPMailer'] as $class) require_once __DIR__.'/vendor/PHPMailer/src/'.$class.'.php';
+ $mailer=new \PHPMailer\PHPMailer\PHPMailer(true);$mailer->CharSet='UTF-8';$mailer->Timeout=10;$mailer->Timelimit=15;$mailer->SMTPDebug=0;
+   if ($settings['transport']==='smtp') {
+    $mailer->isSMTP();$mailer->Host=$settings['smtp_host'];$mailer->Port=(int)$settings['smtp_port'];
+    $mailer->SMTPAuth=(bool)$settings['smtp_auth'];$mailer->Username=$settings['smtp_user'];$mailer->Password=$settings['smtp_password'];
+    $mailer->SMTPSecure=match($settings['smtp_encryption']) {'ssl'=>'ssl','tls'=>'tls','none'=>'',default=>throw new RuntimeException('Invalid encryption')};
+    $mailer->SMTPAutoTLS=$settings['smtp_encryption']!=='none';
+   } else {$mailer->isMail();}
+   $mailer->setFrom($settings['from'],$settings['from_name']);
+ return $mailer;
+}
 function sendPendingMail(PDO $db,array $config,int $limit=3): array {
  if (!mailReady($config)){mailHeartbeat($db,0,0);return ['sent'=>0,'failed'=>0,'ready'=>false,'issues'=>mailIssues($config)];}
- foreach (['Exception','SMTP','PHPMailer'] as $class) require_once __DIR__.'/vendor/PHPMailer/src/'.$class.'.php';
  $settings=mailSettings($config);$sent=0;$failed=0;$errors=[];
  $db->exec("UPDATE internet_mail_outbox SET status='failed',lease_until=NULL,last_error='Отправка прервана после 10 попыток.' WHERE status='sending' AND lease_until<CURRENT_TIMESTAMP AND attempts>=10");
  for ($i=0;$i<max(1,min($limit,20));$i++) {
@@ -62,14 +73,7 @@ function sendPendingMail(PDO $db,array $config,int $limit=3): array {
   $item=$q->fetch();if (!$item) {$db->commit();break;}
   $db->prepare("UPDATE internet_mail_outbox SET status='sending',attempts=attempts+1,lease_until=DATE_ADD(CURRENT_TIMESTAMP,INTERVAL 2 MINUTE) WHERE id=?")->execute([$item['id']]);$db->commit();
   try {
-   $mailer=new \PHPMailer\PHPMailer\PHPMailer(true);$mailer->CharSet='UTF-8';$mailer->Timeout=10;$mailer->Timelimit=15;$mailer->SMTPDebug=0;
-   if ($settings['transport']==='smtp') {
-    $mailer->isSMTP();$mailer->Host=$settings['smtp_host'];$mailer->Port=(int)$settings['smtp_port'];
-    $mailer->SMTPAuth=(bool)$settings['smtp_auth'];$mailer->Username=$settings['smtp_user'];$mailer->Password=$settings['smtp_password'];
-    $mailer->SMTPSecure=match($settings['smtp_encryption']) {'ssl'=>'ssl','tls'=>'tls','none'=>'',default=>throw new RuntimeException('Invalid encryption')};
-    $mailer->SMTPAutoTLS=$settings['smtp_encryption']!=='none';
-   } else {$mailer->isMail();}
-   $mailer->setFrom($settings['from'],$settings['from_name']);$mailer->addAddress($item['recipient']);$mailer->Subject=$item['subject'];$mailer->Body=$item['body'];$mailer->isHTML(false);
+   $mailer=accountMailer($settings);$mailer->addAddress($item['recipient']);$mailer->Subject=$item['subject'];$mailer->Body=$item['body'];$mailer->isHTML(false);
    // Stable Message-ID lets recipients recognize retries after an interrupted SMTP exchange.
    $domain=parse_url($config['origin'],PHP_URL_HOST) ?: 'localhost';$mailer->MessageID='<internet-event-'.$item['event_id'].'@'.$domain.'>';
    $mailer->send();

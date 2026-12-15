@@ -1,0 +1,25 @@
+.installation[hidden],.installation [hidden]{display:none!important}
+.installation{max-width:880px;margin:28px auto;padding:clamp(16px,3vw,30px);box-sizing:border-box;color:#edf4ff;background:linear-gradient(125deg,#0d1d2b,#101221 65%,#171631);border:1px solid #33556e;border-radius:20px;line-height:1.55;text-align:left;font-size:15px;overflow-wrap:anywhere;scroll-margin-top:120px}
+.installation .installation-intro{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.installation-intro svg{color:#71e1f7;flex-shrink:0}
+.installation .installation-eyebrow{letter-spacing:.16em;font-size:11px;font-weight:700;color:#7adcee}
+.installation .installation-intro h3{margin:4px 0;font-size:clamp(22px,3vw,29px);font-weight:750;line-height:1.15}
+.installation p{color:#c1cde3;line-height:1.6;margin:10px 0;font-size:14px}
+.installation .installation-plans{min-width:0;padding:0;border:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:20px 0 15px}
+.installation-plans legend{padding:0 0 10px;font-size:14px;font-weight:600}
+.installation .installation-plans label{display:flex;align-items:flex-start;gap:12px;border:1px solid #394765;padding:16px;border-radius:12px;background:#0b1220;cursor:pointer;margin:0;font-size:15px;min-width:0}
+.installation .installation-plans label:has(input:checked){background:#112e3d;border-color:#65daee}
+.installation .installation-plans input{accent-color:#69d9ea;width:18px;height:18px;padding:0;min-height:0;margin:3px 0;flex-shrink:0}
+.installation-plans strong,.installation-plans small{display:block}
+.installation-plans strong,.installation-result strong{color:#86eaff;font-size:22px}
+.installation-plans small{font-size:13px;color:#b5c5df}
+.installation summary{cursor:pointer;color:#88dcef;font-size:14px}
+.installation .installation-address{display:block;margin:20px 0 4px;font-size:14px}
+.installation #installation-address{display:block;box-sizing:border-box;margin:8px 0 0;width:100%;border:1px solid #394765;color:#edf4ff;background:#080b16;border-radius:10px;padding:13px;font-size:16px}
+.installation .installation-help{font-size:12px;color:#a6b6d2}
+.installation button,.installation #installation-next{display:inline-block;cursor:pointer;font-size:14px;font-weight:600;border:1px solid #478098;border-radius:10px;padding:12px 18px;background:#173645;color:#c5f8ff;text-decoration:none}
+.installation #installation-next{background:#75e0ef;color:#09151c}
+.installation button:disabled{opacity:.6}
+.installation .installation-result{padding:12px 0 12px 15px;margin:16px 0;border-left:3px solid #61d6f1}
+.installation .installation-result p{margin:0 0 4px}
+@media(max-width:600px){.installation .installation-plans{grid-template-columns:minmax(0,1fr)}.installation .installation-intro svg{width:55px}.installation .installation-plans label{padding:12px}.installation button,.installation #installation-next{width:100%;text-align:center;box-sizing:border-box}}
