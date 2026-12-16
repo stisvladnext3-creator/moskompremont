@@ -48,7 +48,7 @@ jobs:
       - name: Install browser test runner
         run: |
           npm install --prefix "$RUNNER_TEMP/billing-node" --no-save playwright@1.62.1
-          NODE_PATH="$RUNNER_TEMP/billing-node/node_modules" "$RUNNER_TEMP/billing-node/node_modules/.bin/playwright" install --with-deps chromium
+          NODE_PATH="$RUNNER_TEMP/billing-node/node_modules" "$RUNNER_TEMP/billing-node/node_modules/.bin/playwright" install chromium
       - name: Real browser desktop and mobile
         env:
           NODE_PATH: ${{ runner.temp }}/billing-node/node_modules
