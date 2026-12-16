@@ -13,6 +13,10 @@ function routerTravelFee(int $km): int {
   default=>4500+100*($km-50)
  };
 }
+function installationBuildingNumber(string $address): string {
+ // Expand compact building numbers such as "4к2", including a Latin k.
+ return preg_replace('/(?<=\d)\s*(?:к|k|корп(?:ус)?)\.?\s*(?=\d)/iu',', корпус ',$address);
+}
 // No paid standardisation for a street-only query. Never use a suggestion to set the price.
 function installationAddressChoices(array $config,string $address): array {
  $token=trim($config['dadata_token'] ?? '');
@@ -33,7 +37,7 @@ function installationAddressChoices(array $config,string $address): array {
   $data=$item['data'] ?? null;
   if(empty($data['house'])||!empty($data['flat'])||!in_array(substr((string)($data['region_kladr_id'] ?? ''),0,2),['77','50'],true))continue;
   $candidate=trim((string)($item['value'] ?? ''));
-  if($candidate!==''&&$candidate!==$address&&strlen($candidate)<=1000)$choices[]=$candidate;
+  if($candidate!==''&&strlen($candidate)<=1000&&installationBuildingNumber($candidate)!==$address)$choices[]=$candidate;
  }
  return array_slice(array_values(array_unique($choices)),0,5);
 }
@@ -79,8 +83,7 @@ function quoteRouterInstallation(PDO $db,array $config,array $body): array {
  limitRate($db,'installation-quote',12);
  $address=field($body,'address',1000);
  if(preg_match_all('/./us',$address)<6||!preg_match('/[0-9]/',$address))problem('Введите населённый пункт, улицу и номер дома.');
- // Expand compact building numbers such as "4к2", including a Latin k.
- $address=preg_replace('/(?<=\d)\s*(?:к|k|корп(?:ус)?)\.?\s*(?=\d)/iu',', корпус ',$address);
+ $address=installationBuildingNumber($address);
  if(preg_match('/^(?:ул(?:ица)?|проспект|пр-т|переулок|пер|проезд|шоссе|ш|бульвар|наб(?:ережная)?)(?:\.|\s)/iu',$address)
     && !preg_match('/(?:^|[\s,])(?:москва|г\.?|город|посёлок|поселок|село|деревня)(?:[\s,]|$)/iu',$address)){
   $choices=installationAddressChoices($config,$address);

@@ -15,6 +15,8 @@ class Handler(BaseHTTPRequestHandler):
                        {'value': 'В другом регионе', 'data': dict(data, region_kladr_id='7800000000000')}]
             if request['query'] not in ['улица Примерная, 4, корпус 2', 'Примерная, 4, корпус 2']:
                 results = []
+            if request['query'] == 'г Москва, ул Неточная, д 4, корпус 2':
+                results = [{'data': data, 'value': 'г Москва, ул Неточная, д 4 к 2'}]
             self.send_response(200)
             self.end_headers()
             self.wfile.write(json.dumps({'suggestions': results}).encode())
@@ -28,6 +30,8 @@ class Handler(BaseHTTPRequestHandler):
                       beltway_distance=str(km) if km else None)
         if address.startswith("Примерная,"):
             result["qc"] = 1
+        if 'Неточная' in address:
+            result["qc_geo"] = 2
         if km == 99:
             result["qc_geo"] = 4
         if km == 98:

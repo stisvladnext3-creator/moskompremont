@@ -97,7 +97,9 @@ const readPassword = () => {
   await publicPage.click('#installation-moscow');
   assert.equal(await publicPage.inputValue('#installation-address'),'Москва, улица Тестовая, 10');
   assert(await publicPage.isHidden('#installation-moscow'));
-  sql('DELETE FROM internet_rate_limits');
+  sql("DELETE FROM internet_rate_limits WHERE bucket=SHA2(CONCAT('installation-quote|127.0.0.1|',FLOOR(UNIX_TIMESTAMP()/900)),256)");
+  const uncertain=await call(publicPage,'router_quote',{address:'г Москва, ул Неточная, д 4 к 2'},422);
+  assert(uncertain.error.includes('координаты дома'));
   await publicPage.locator('#installation-address').fill('Тестовый адрес 18');
   await publicPage.click('#installation-calculate');
   await publicPage.waitForSelector('#installation-next');
@@ -120,7 +122,7 @@ const readPassword = () => {
   await publicPage.waitForSelector('#installation-result strong');
   assert.equal((await publicPage.innerText('#installation-result strong')).replace(/\D/g,''),'12500');
   console.log('PASS address hints, region and house filtering, compact building, ambiguity, manual fallback, public and mobile account quotes');
-  sql('DELETE FROM internet_rate_limits');
+  sql("DELETE FROM internet_rate_limits WHERE bucket=SHA2(CONCAT('installation-quote|127.0.0.1|',FLOOR(UNIX_TIMESTAMP()/900)),256)");
   await publicPage.fill('#installation-address','Тестовый адрес 40');
   assert(await publicPage.isDisabled('#order-submit'));
   await publicPage.click('#installation-calculate');await publicPage.waitForSelector('#installation-result strong');
