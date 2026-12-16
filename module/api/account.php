@@ -260,7 +260,7 @@ try {
   query($db,"UPDATE internet_orders SET status='submitted',payment_reference=?,submitted_at=CURRENT_TIMESTAMP WHERE id=?",[$reference,$id]);
   $renewal=orderRenewal($db,$id);
   $install=installationOrders($db,[$id])[$id] ?? null;
-  $details=$install?"Роутер под ключ\nАдрес: ".$install['address']."\nОт МКАД: ".$install['distance_km']." км\nДоплата за выезд: ".$install['travel_fee']." ₽":
+  $details=$install?"Роутер под ключ\nАдрес: ".$install['address']."\n".($install['distance_km']===null?'Фиксированный тариф посёлка. Сверьте адрес с клиентом.':'От МКАД: '.$install['distance_km'].' км')."\nДоплата за выезд: ".$install['travel_fee']." ₽":
     ($renewal?'Продление подписок: '.implode(', ',array_column($renewal['items'],'subscription_name')):'Новая подписка');
   $tariff=$order['plan']==='lifetime'?'Навсегда':($install?'Помесячная подписка':'На '.orderMonths($db,$id).' мес.');
   notifyAdmin($db,$config,'payment:'.$id,'payment',$userId,'Клиент сообщил об оплате',contactText($user)."\nЗаявка: $id\n".$details."\nТариф: ".$tariff."\nУстройств: ".$order['devices']."\nСумма: ".$order['amount']." ₽\nДанные перевода: ".$reference."\n\nПроверьте поступление в Озон Банке. Нажатие кнопки клиентом не подтверждает оплату.",$id);

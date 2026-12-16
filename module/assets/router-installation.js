@@ -18,19 +18,22 @@
       <label><input type="radio" name="installation_plan" value="monthly"><span>Помесячная<strong>11 000 ₽</strong><small>Ежемесячный платёж уточняется при заказе</small></span></label>
     </fieldset>
     <details><summary>Как рассчитывается выезд за МКАД</summary>
-      <p>До 10 км — 1 500 ₽, свыше 10 и до 25 км — 3 000 ₽, свыше 25 и до 50 км — 4 500 ₽. Дальше добавляем по 100 ₽ за каждый километр сверх 50 км. Используем расстояние по прямой от МКАД по данным DaData, округлённое вверх.</p>
+      <p>До 10 км — 1 500 ₽, свыше 10 и до 25 км — 3 000 ₽, свыше 25 и до 50 км — 4 500 ₽. Дальше добавляем по 100 ₽ за каждый километр сверх 50 км. Используем расстояние по прямой от МКАД по данным DaData, округлённое вверх.</p><p>Для КП Александровский в Красногорске выезд стоит 3 000 ₽, для КП Южные озёра в Чехове — 4 500 ₽. Эти цены фиксированы.</p>
     </details>
     <label class="installation-address">Адрес установки
       <input id="installation-address" type="text" maxlength="500" autocomplete="off" placeholder="Город, улица, дом, корпус" aria-describedby="installation-hint">
     </label>
     <button type="button" id="installation-moscow">Добавить Москву</button>
-    <p class="installation-help" id="installation-hint">Укажите город или посёлок, улицу и дом без квартиры. После нажатия кнопки расчёта передадим адрес в DaData.</p>
+    <p class="installation-help" id="installation-hint">Укажите город или посёлок, улицу и дом без квартиры. Для проверки адреса используем DaData. Для посёлков с фиксированной ценой достаточно указать округ, название КП и адрес дома.</p>
     <button id="installation-calculate" type="button">Рассчитать стоимость</button>
     <div class="installation-result" id="installation-result" role="status" aria-live="polite" hidden></div>
+    <label class="installation-confirm" hidden><input id="installation-confirm" type="checkbox"><span></span></label>
     <a id="installation-next" href="account.html#router" hidden>Оформить в личном кабинете →</a>`;
   const input = root.querySelector('#installation-address'), result = root.querySelector('#installation-result');
   const calculate = root.querySelector('#installation-calculate'), next = root.querySelector('#installation-next');
-  const plan = () => root.querySelector('input:checked').value;
+  const plan = () => root.querySelector('input[type=radio]:checked').value;
+  const confirm = root.querySelector('#installation-confirm');
+  confirm.onchange = () => root.dispatchEvent(new Event('quotechange'));
   const moscow = root.querySelector('#installation-moscow');
   let quote = null, revision = 0;
   moscow.onclick = () => {
@@ -54,11 +57,14 @@
   }
   function show() {
     moscow.hidden = !!quote || /(?:^|[\s,])москва(?:[\s,]|$)/iu.test(input.value);
+    confirm.parentElement.hidden = !cabinet || !quote?.community;
+    if (!quote?.community) confirm.checked = false;
+    else confirm.nextElementSibling.textContent = 'Подтверждаю адрес установки в посёлке «' + quote.community + '»';
     result.replaceChildren(); result.hidden = !quote; next.hidden = cabinet || !quote;
     if (quote) {
       const row = document.createElement('p'), fee = document.createElement('p'), sum = document.createElement('strong');
       row.textContent = quote.address;
-      fee.textContent = (quote.distance_km ? quote.distance_km + ' км за МКАД' : 'В пределах МКАД') + ' · Выезд ' + money(quote.travel_fee);
+      fee.textContent = (quote.community ? quote.community + ' · Фиксированный тариф' : quote.distance_km ? quote.distance_km + ' км за МКАД' : 'В пределах МКАД') + ' · Выезд ' + money(quote.travel_fee);
       sum.textContent = 'Итого с установкой ' + money(quote[plan()]);
       result.append(row, fee, sum);
       next.href = 'account.html#router-' + plan();
@@ -100,7 +106,10 @@
       if (location.hash === '#router-monthly') root.querySelector('[value=monthly]').checked = true;
       show();
     },
-    selected() { return quote ? { purpose: 'router', plan: plan(), quote_id: quote.id } : null; },
+    selected() {
+      if (!quote || (quote.community && !confirm.checked)) return null;
+      return { purpose: 'router', plan: plan(), quote_id: quote.id, confirmed_community: quote.community };
+    },
     clear() { revision++; quote = null; input.value = ''; show(); }
   };
 })();

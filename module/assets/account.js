@@ -245,7 +245,7 @@
     if (order.installation) {
       const item = order.installation;
       box.append(el('p', 'Адрес установки — ' + item.address, 'installation-order-address'),
-        el('p', 'Роутер с установкой ' + money(item.base_price) + ' · Выезд ' + money(item.travel_fee) + (Number(item.distance_km) ? ' (' + item.distance_km + ' км за МКАД)' : ' (в пределах МКАД)'), 'account-note'));
+        el('p', 'Роутер с установкой ' + money(item.base_price) + ' · Выезд ' + money(item.travel_fee) + (item.distance_km === null ? ' (тариф посёлка, адрес указан клиентом)' : Number(item.distance_km) ? ' (' + item.distance_km + ' км за МКАД)' : ' (в пределах МКАД)'), 'account-note'));
       if (order.status === 'paid') box.append(el('p', 'Оплата подтверждена. Согласуйте время установки.', 'account-note'));
     }
     if (items.length) {
