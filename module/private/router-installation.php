@@ -13,6 +13,35 @@ function routerTravelFee(int $km): int {
   default=>4500+100*($km-50)
  };
 }
+// No paid standardisation for a street-only query. Never use a suggestion to set the price.
+function installationAddressChoices(array $config,string $address): array {
+ $token=trim($config['dadata_token'] ?? '');
+ if($token===''||!function_exists('curl_init'))return [];
+ $ch=curl_init('https://suggestions.dadata.ru/suggestions/api/4_1/rs/suggest/address');
+ curl_setopt_array($ch,[
+  CURLOPT_POST=>true,CURLOPT_RETURNTRANSFER=>true,CURLOPT_CONNECTTIMEOUT=>2,CURLOPT_TIMEOUT=>4,
+  CURLOPT_HTTPHEADER=>['Content-Type: application/json','Accept: application/json','Authorization: Token '.$token],
+  CURLOPT_POSTFIELDS=>json_encode(['query'=>$address,'count'=>6,
+   'locations'=>[['kladr_id'=>'77'],['kladr_id'=>'50']],'to_bound'=>['value'=>'house']],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR)
+ ]);
+ $body=curl_exec($ch);
+ if(!is_string($body)||curl_getinfo($ch,CURLINFO_RESPONSE_CODE)!==200)return [];
+ $items=json_decode($body,true)['suggestions'] ?? null;
+ if(!is_array($items))return [];
+ $choices=[];
+ foreach($items as $item){
+  $data=$item['data'] ?? null;
+  if(empty($data['house'])||!empty($data['flat'])||!in_array(substr((string)($data['region_kladr_id'] ?? ''),0,2),['77','50'],true))continue;
+  $candidate=trim((string)($item['value'] ?? ''));
+  if($candidate!==''&&$candidate!==$address&&strlen($candidate)<=1000)$choices[]=$candidate;
+ }
+ return array_slice(array_values(array_unique($choices)),0,5);
+}
+function installationAddressReady(array $result): bool {
+ return in_array($result['qc'] ?? null,[0,'0'],true)&&
+  in_array($result['qc_geo'] ?? null,[0,1,'0','1'],true)&&
+  !empty($result['house'])&&!empty($result['result']);
+}
 function resolveInstallationAddress(array $config,string $address): array {
  $token=trim($config['dadata_token'] ?? '');
  $secret=trim($config['dadata_secret'] ?? '');
@@ -32,10 +61,14 @@ function resolveInstallationAddress(array $config,string $address): array {
  return $items[0];
 }
 function installationDistance(array $result): int {
- if(!in_array($result['qc'] ?? null,[0,'0'],true)||
-    !in_array($result['qc_geo'] ?? null,[0,1,'0','1'],true)||
-    empty($result['house'])||empty($result['result']))
-  problem('Уточните населённый пункт, улицу и номер дома. Если дом не найден, напишите в поддержку.',422);
+ if(!installationAddressReady($result)){
+  if(in_array($result['qc'] ?? null,[3,'3'],true))
+   problem('Нашли несколько похожих адресов. Укажите город, полное название улицы, дом и корпус.',422);
+  if(empty($result['house']))problem('Не нашли номер дома. Укажите населённый пункт, улицу, дом и корпус без квартиры.',422);
+  if(in_array($result['qc'] ?? null,[0,'0'],true))
+   problem('Не удалось определить координаты дома. Проверьте номер дома и корпус или напишите в поддержку.',422);
+  problem('Не удалось однозначно определить адрес. Начните с города или посёлка, затем укажите улицу и дом без квартиры.',422);
+ }
  if(($result['beltway_hit'] ?? '')==='IN_MKAD')return 0;
  $distance=$result['beltway_distance'] ?? null;
  if(($result['beltway_hit'] ?? '')!=='OUT_MKAD'||!is_numeric($distance)||(float)$distance<0||(float)$distance>500)
@@ -46,7 +79,19 @@ function quoteRouterInstallation(PDO $db,array $config,array $body): array {
  limitRate($db,'installation-quote',12);
  $address=field($body,'address',1000);
  if(preg_match_all('/./us',$address)<6||!preg_match('/[0-9]/',$address))problem('Введите населённый пункт, улицу и номер дома.');
+ // Expand compact building numbers such as "4к2", including a Latin k.
+ $address=preg_replace('/(?<=\d)\s*(?:к|k|корп(?:ус)?)\.?\s*(?=\d)/iu',', корпус ',$address);
+ if(preg_match('/^(?:ул(?:ица)?|проспект|пр-т|переулок|пер|проезд|шоссе|ш|бульвар|наб(?:ережная)?)(?:\.|\s)/iu',$address)
+    && !preg_match('/(?:^|[\s,])(?:москва|г\.?|город|посёлок|поселок|село|деревня)(?:[\s,]|$)/iu',$address)){
+  $choices=installationAddressChoices($config,$address);
+  if($choices)return ['choices'=>$choices];
+  problem('Укажите город или посёлок перед улицей. Для Москвы нажмите «Добавить Москву» и повторите расчёт.',422);
+ }
  $result=resolveInstallationAddress($config,$address);
+ if(!installationAddressReady($result)){
+  $choices=installationAddressChoices($config,$address);
+  if($choices)return ['choices'=>$choices];
+ }
  $km=installationDistance($result);
  $formatted=trim($result['result']);
  if(preg_match_all('/./us',$formatted)>500)problem('Уточните адрес без дополнительных комментариев.');
@@ -54,7 +99,7 @@ function quoteRouterInstallation(PDO $db,array $config,array $body): array {
  $quote=['id'=>bin2hex(random_bytes(16)),'address'=>$formatted,'distance_km'=>$km,'travel_fee'=>$fee,
    'rates'=>$rates,'lifetime'=>$rates['lifetime']+$fee,'monthly'=>$rates['monthly']+$fee,'expires'=>time()+1800];
  $_SESSION['installation_quote']=$quote;
- return $quote;
+ return ['quote'=>$quote];
 }
 function currentInstallationQuote(): ?array {
  $quote=$_SESSION['installation_quote'] ?? null;

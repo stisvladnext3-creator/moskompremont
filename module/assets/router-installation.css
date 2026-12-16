@@ -23,3 +23,6 @@
 .installation .installation-result{padding:12px 0 12px 15px;margin:16px 0;border-left:3px solid #61d6f1}
 .installation .installation-result p{margin:0 0 4px}
 @media(max-width:600px){.installation .installation-plans{grid-template-columns:minmax(0,1fr)}.installation .installation-intro svg{width:55px}.installation .installation-plans label{padding:12px}.installation button,.installation #installation-next{width:100%;text-align:center;box-sizing:border-box}}
+.installation #installation-moscow{width:auto;padding:3px 0;border:0;border-radius:0;background:transparent;color:#88dcef;font-size:13px;text-decoration:underline;text-underline-offset:3px}
+.installation .installation-choice{display:block;width:100%;margin:10px 0 0;padding:12px 14px;box-sizing:border-box;text-align:left;white-space:normal;line-height:1.45;overflow-wrap:anywhere}
+.installation .installation-choice:hover,.installation .installation-choice:focus-visible{border-color:#75e0ef;background:#1a4354}

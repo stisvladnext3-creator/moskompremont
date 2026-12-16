@@ -22,4 +22,5 @@ config.write_text("""<?php return [
 router = root / 'module/private/router-installation.php'
 source = router.read_text()
 assert 'https://cleaner.dadata.ru/api/v1/clean/address' in source
+source = source.replace('https://suggestions.dadata.ru/suggestions/api/4_1/rs/suggest/address', 'http://127.0.0.1:4202/suggest')
 router.write_text(source.replace('https://cleaner.dadata.ru/api/v1/clean/address', 'http://127.0.0.1:4202/clean/address'))

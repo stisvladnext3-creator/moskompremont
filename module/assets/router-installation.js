@@ -21,17 +21,39 @@
       <p>До 10 км — 1 500 ₽, свыше 10 и до 25 км — 3 000 ₽, свыше 25 и до 50 км — 4 500 ₽. Дальше добавляем по 100 ₽ за каждый километр сверх 50 км. Используем расстояние по прямой от МКАД по данным DaData, округлённое вверх.</p>
     </details>
     <label class="installation-address">Адрес установки
-      <input id="installation-address" type="text" maxlength="500" autocomplete="street-address" placeholder="Город, улица, номер дома">
+      <input id="installation-address" type="text" maxlength="500" autocomplete="off" placeholder="Город, улица, дом, корпус" aria-describedby="installation-hint">
     </label>
-    <p class="installation-help">Укажите адрес без квартиры. Для расчёта передадим его в DaData.</p>
+    <button type="button" id="installation-moscow">Добавить Москву</button>
+    <p class="installation-help" id="installation-hint">Укажите город или посёлок, улицу и дом без квартиры. После нажатия кнопки расчёта передадим адрес в DaData.</p>
     <button id="installation-calculate" type="button">Рассчитать стоимость</button>
     <div class="installation-result" id="installation-result" role="status" aria-live="polite" hidden></div>
     <a id="installation-next" href="account.html#router" hidden>Оформить в личном кабинете →</a>`;
   const input = root.querySelector('#installation-address'), result = root.querySelector('#installation-result');
   const calculate = root.querySelector('#installation-calculate'), next = root.querySelector('#installation-next');
   const plan = () => root.querySelector('input:checked').value;
+  const moscow = root.querySelector('#installation-moscow');
   let quote = null, revision = 0;
+  moscow.onclick = () => {
+    input.value = 'Москва, ' + input.value.trim();
+    input.dispatchEvent(new Event('input'));
+    input.focus();
+  };
+  function offerChoices(choices) {
+    result.hidden = false;
+    result.textContent = 'Выберите точный адрес для расчёта. Проверьте город, дом и корпус.';
+    for (const address of choices) {
+      const button = document.createElement('button');
+      button.type = 'button'; button.className = 'installation-choice';
+      button.textContent = address;
+      button.onclick = () => {
+        input.value = address; input.dispatchEvent(new Event('input'));
+        calculate.focus(); calculate.click();
+      };
+      result.append(button);
+    }
+  }
   function show() {
+    moscow.hidden = !!quote || /(?:^|[\s,])москва(?:[\s,]|$)/iu.test(input.value);
     result.replaceChildren(); result.hidden = !quote; next.hidden = cabinet || !quote;
     if (quote) {
       const row = document.createElement('p'), fee = document.createElement('p'), sum = document.createElement('strong');
@@ -45,7 +67,7 @@
   }
   input.addEventListener('input', () => { revision++; quote = null; show(); });
   input.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); calculate.click(); } });
-  root.querySelectorAll('input[type=radio]').forEach(radio => radio.onchange = show);
+  root.querySelectorAll('input[type=radio]').forEach(radio => radio.onchange = () => { if (quote) show(); });
   async function publicQuote(address) {
     const me = await fetch('api/account.php?action=me', { cache: 'no-store' }).then(r => r.json());
     const response = await fetch('api/account.php?action=router_quote', {
@@ -64,6 +86,8 @@
       if (!address) throw Error('Введите город, улицу и номер дома.');
       const data = await request(address);
       if (revision !== id) return;
+      if (data.choices?.length) { offerChoices(data.choices); return; }
+      if (!data.quote) throw Error('Уточните населённый пункт, дом и корпус.');
       quote = data.quote; show();
     } catch (error) {
       if (revision === id) { result.hidden = false; result.textContent = error.message; }

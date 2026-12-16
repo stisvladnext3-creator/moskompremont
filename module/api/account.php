@@ -61,7 +61,7 @@ try {
   finally {while(ob_get_level()>$level){if(!@ob_end_clean())break;}}
  });
  if ($action==='me')answer(['user'=>$user?publicUser($user,$config):null,'csrf'=>$_SESSION['csrf'],'payment'=>payment($config),'recommend_change'=>$user&&($_SESSION['recommend_change'] ?? null)===(int)$user['id'],'version'=>18,'photo_limits'=>photoLimits()]);
- if($action==='router_quote')answer(['quote'=>quoteRouterInstallation($db,$config,$body)]);
+ if($action==='router_quote')answer(quoteRouterInstallation($db,$config,$body));
  if($action==='forgot_password'){
   requestAccountPassword($db,$config,$body);
   answer(['ok'=>true]);
