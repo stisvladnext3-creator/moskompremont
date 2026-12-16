@@ -1,0 +1,26 @@
+{
+  "workflow": {
+    "conclusion": "success",
+    "databaseId": 49831330209,
+    "headSha": "162a2da5dce99580bfb227f9cf72fd0271a6cc00",
+    "status": "completed",
+    "url": "https://github.com/stisvladnext3-creator/moskompremont/actions/runs/49831330209"
+  },
+  "files": {
+    "site/account.html": "be47d87482ca27afa6a9941bc2dbaee65e345c5e48897518d62dc31798aa6ef8",
+    "site/api/account.php": "69db8eeed30ed3f6bf1a2394922fb5085485384237c8a695b1a970323accf56f",
+    "site/assets/account.js": "87e6c1470ab3abf3b488faed85eca069ba331b732e24595f6ff23439c84cfee0",
+    "site/assets/router-installation.css": "1faeee60493979394176a290a962505592438ebb923fcea9c59010d9c84292e4",
+    "site/assets/router-installation.js": "693bc05f44272c64143081e8d381b83d5b65229bdd1a6a9d7807947a65f8c35a",
+    "site/internet.html": "787b4d4875a32e86e43a45352e7efce3e635fb9d50603d70ad1322c8543284f4",
+    "site/private/router-installation.php": "196989de62c806877a1f14ade2c019ac18dba4bee49f0ea19cae4d2f41273c9a",
+    "README.txt": "800581d408793279e1f92450fda361a8d67aeec383f49bb8f119f3bb31168ef2",
+    "previews/community.png": "2190e12db1d32ad283800084e62c30370b623f2cbe1503bfedcee3ea0fb45fed",
+    "previews/address-choices.png": "1136ab959bf471e957b1403fc3d009bd6cd43e401564b379d3a0fa8382e5efed"
+  },
+  "archive": {
+    "filename": "moskompremont-router-address-fix.zip",
+    "bytes": 583469,
+    "sha256": "8f521a76c2bda298cee0febd8ba11ca6c38d8ec0e0db3da51abdeafb61e69bd1"
+  }
+}
