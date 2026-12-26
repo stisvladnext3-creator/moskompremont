@@ -2,7 +2,7 @@ using System.Diagnostics;
 
 internal static partial class Program
 {
-    private static async Task CheckRussianDirect(string executable)
+    private static async Task CheckRussianDirect(string executable, bool services=true)
     {
         var dnsRequests = _proxyDnsRequests;
         var proxyHttps = _proxiedHttps;
@@ -13,8 +13,13 @@ internal static partial class Program
         {
             var directV6 = await AskDns("ya.ru", 28);
             Check(System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(directV6.AsSpan(6)) == 0, "Direct sites must not receive unusable IPv6 addresses");
-            var proxyV6 = await AskDns("youtube.com", 28);
-            Check(System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(proxyV6.AsSpan(6)) > 0, "Selected services must retain proxy IPv6 DNS");
+            if (services)
+            {
+                _vpnDnsDown = false;
+                var proxyV6 = await AskDns("youtube.com", 28);
+                Check(System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(proxyV6.AsSpan(6)) > 0, "Selected services must retain proxy IPv6 DNS");
+                _vpnDnsDown = !Mac;
+            }
             dnsRequests = _proxyDnsRequests;
         }
 
@@ -36,6 +41,6 @@ internal static partial class Program
         var headers = await output; var error = await errors;
         Check(process.ExitCode == 0 && headers.StartsWith("HTTP/", StringComparison.Ordinal), "Unselected Yandex HTTPS must open over the direct connection: " + error);
         Check(_proxiedHttps == proxyHttps && _proxyDnsRequests == dnsRequests, "Unselected Yandex traffic entered the VPN fixture");
-        Console.WriteLine("PASS Yandex system DNS and direct HTTPS alongside selected services and personal domains");
+        Console.WriteLine("PASS Yandex system DNS and direct HTTPS alongside selected " + (services ? "services and personal domains" : "applications"));
     }
 }

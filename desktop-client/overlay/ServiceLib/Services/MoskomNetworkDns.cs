@@ -1,4 +1,6 @@
 using System.Net;
+using System.Buffers.Binary;
+using System.Security.Cryptography;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 
@@ -23,6 +25,80 @@ public static class MoskomNetworkDns
                 && !endpoint.Address.Equals(IPAddress.Parse("fdfe:dcba:9876::1"));
         }
         catch (SocketException) { return false; }
+    }
+
+    // sing-box's UDP transport uses one server, unlike the Windows resolver
+    // which retries the other addresses on the adapter. Test the transport
+    // we will actually use before installing routes. Do not query public DNS
+    // servers outside the adapter's own list.
+    public static async Task<(string Address, string Transport)> ChooseAsync(
+        IReadOnlyList<string> servers, CancellationToken token)
+    {
+        foreach (var (transport, host) in new[] { ("udp", "www.msftconnecttest.com"), ("udp", "example.com"), ("tcp", "example.com") })
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromMilliseconds(1800));
+            var checks = servers.Take(6).Select(async server =>
+                (Address:server, Ok:await RespondsAsync(server, transport, host, timeout.Token))).ToArray();
+            foreach (var check in checks)
+            {
+                var response = await check;
+                token.ThrowIfCancellationRequested();
+                if (response.Ok)
+                {
+                    timeout.Cancel();
+                    return (response.Address, transport);
+                }
+            }
+        }
+        throw new InvalidOperationException("DNS текущей сети не отвечает. Проверьте DNS в настройках Windows. Маршруты не изменены.");
+    }
+
+    private static async Task<bool> RespondsAsync(string server, string transport, string host, CancellationToken token)
+    {
+        if (!IPAddress.TryParse(server, out var address)) return false;
+        using var buffer = new MemoryStream();
+        buffer.Write(new byte[] { 0,0,1,0,0,1,0,0,0,0,0,0 });
+        foreach (var label in host.Split('.'))
+        {
+            buffer.WriteByte((byte)label.Length);
+            buffer.Write(System.Text.Encoding.ASCII.GetBytes(label));
+        }
+        buffer.Write(new byte[] { 0,0,1,0,1 });
+        var query = buffer.ToArray();
+        RandomNumberGenerator.Fill(query.AsSpan(0,2));
+        try
+        {
+            var endPoint = new IPEndPoint(address, 53);
+            byte[] reply;
+            if (transport == "udp")
+            {
+                using var udp = new UdpClient(address.AddressFamily);
+                udp.Connect(endPoint);
+                await udp.SendAsync(query, query.Length);
+                reply = (await udp.ReceiveAsync(token)).Buffer;
+            }
+            else
+            {
+                using var tcp = new TcpClient(address.AddressFamily);
+                await tcp.ConnectAsync(address, 53, token);
+                using var stream = tcp.GetStream();
+                var length = new byte[2];
+                BinaryPrimitives.WriteUInt16BigEndian(length,(ushort)query.Length);
+                await stream.WriteAsync(length, token);
+                await stream.WriteAsync(query, token);
+                await stream.ReadExactlyAsync(length, token);
+                reply = new byte[BinaryPrimitives.ReadUInt16BigEndian(length)];
+                await stream.ReadExactlyAsync(reply, token);
+            }
+            return reply.Length >= query.Length && reply[0] == query[0] && reply[1] == query[1]
+                && (reply[2] & 0x82) == 0x80 && (reply[3] & 15) == 0
+                && BinaryPrimitives.ReadUInt16BigEndian(reply.AsSpan(6)) > 0;
+        }
+        catch (Exception ex) when (ex is SocketException or IOException or OperationCanceledException)
+        {
+            return false;
+        }
     }
 
     public static IReadOnlyList<string> Capture()

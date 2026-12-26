@@ -52,7 +52,7 @@ public static class MoskomSelectivePolicy {
   "apps"=>settings.Apps.Count>0,"services"=>catalog.Services.Any(s=>settings.Services.Contains(s.Id))||settings.CustomDomains.Count>0,_=>true
  };
  private static JsonArray Strings(IEnumerable<string> values)=>new(values.Distinct(StringComparer.Ordinal).Select(v=>(JsonNode?)JsonValue.Create(v)).ToArray());
- public static JsonObject Configure(JsonObject original,MoskomSelectiveSettings settings,MoskomServiceCatalog catalog,int port,string tunName,bool mac,IReadOnlyList<string>? networkDns=null,bool ipv6Available=true) {
+ public static JsonObject Configure(JsonObject original,MoskomSelectiveSettings settings,MoskomServiceCatalog catalog,int port,string tunName,bool mac,IReadOnlyList<string>? networkDns=null,bool ipv6Available=true,string directDnsTransport="udp") {
   if(!Enabled(settings)||!HasSelection(settings,catalog))throw new InvalidOperationException(settings.Mode=="apps"?"Выберите приложения в меню «Приложения».":"Выберите сервисы в меню «Сервисы».");
   if(port<1024||port>65000||settings.Apps.Count>200||settings.Services.Count>200)throw new InvalidDataException("Некорректные настройки маршрутизации.");
   var config=(JsonObject)original.DeepClone();
@@ -64,7 +64,20 @@ public static class MoskomSelectivePolicy {
   // Split routing must not install a device-wide DNS firewall. On Windows,
   // strict_route blocks other interfaces' port 53, including local DNS filters
   // and the ordinary resolver used by apps that should stay outside the VPN.
-  var rules=new JsonArray(new JsonObject{["action"]="sniff"},new JsonObject{["protocol"]="dns",["action"]="hijack-dns"},new JsonObject{["inbound"]=Strings(["moskom-probe"]),["outbound"]="proxy"});
+  var rules=new JsonArray(new JsonObject{["inbound"]=Strings(["moskom-probe"]),["outbound"]="proxy"});
+  // Process routing does not require waiting for a ClientHello or HTTP request.
+  // Route ordinary DNS immediately, including requests from the Windows DNS Client.
+  if(!mac)rules.Add(new JsonObject{["port"]=53,["action"]="hijack-dns"});
+  if(mac||settings.Mode=="services"){
+   rules.Add(new JsonObject{["action"]="sniff"});
+   rules.Add(new JsonObject{["protocol"]="dns",["action"]="hijack-dns"});
+  }
+  if(!mac){
+   // Do not inherit a detour, hostname resolver or interface from the last preset.
+   var direct=outbounds.OfType<JsonObject>().Single(o=>o["tag"]?.GetValue<string>()=="direct");
+   outbounds[outbounds.IndexOf(direct)]=new JsonObject{["type"]="direct",["tag"]="direct"};
+   config["route"]=new JsonObject();
+  }
   if(settings.Mode=="apps") {
    var paths=new List<string>();var regex=new List<string>();
    foreach(var app in settings.Apps) {
@@ -94,17 +107,18 @@ public static class MoskomSelectivePolicy {
   route.Remove("rule_set"); // This policy does not use Russia rule sets or their format/version.
   config.Remove("experimental"); // A privileged core must not create root-owned user cache/UI files.
   if(config["dns"] is JsonObject dns){
-   dns["reverse_mapping"]=true;
+   dns["reverse_mapping"]=mac||settings.Mode=="services";
    dns["strategy"]="prefer_ipv4";
    var servers=dns["servers"] as JsonArray;
    if(networkDns!=null){
+    if(directDnsTransport is not ("udp" or "tcp"))throw new InvalidDataException("Некорректный транспорт DNS.");
     var primary=networkDns.FirstOrDefault(address=>IPAddress.TryParse(address,out var ip)&&!ip.Equals(IPAddress.Any)&&!ip.Equals(IPAddress.IPv6Any));
     if(primary==null)throw new InvalidDataException("Не найден DNS текущего сетевого подключения.");
     // Ordinary sites must use the working resolver of the actual connection,
     // rather than a preset's hard-coded public DNS that this ISP may block.
     // Bootstrap lookups must also stay outside the new tunnel.
     if(servers!=null)for(var i=0;i<servers.Count;i++)if(servers[i] is JsonObject server&&server["tag"]?.GetValue<string>() is {} tag&&(tag.StartsWith("direct-dns-",StringComparison.Ordinal)||tag=="local-local"))
-     servers[i]=new JsonObject{["type"]="udp",["tag"]=tag,["server"]=primary};
+     servers[i]=new JsonObject{["type"]=directDnsTransport,["tag"]=tag,["server"]=primary};
    }
    if(servers?.OfType<JsonObject>().Any(server=>server["tag"]?.GetValue<string>()=="direct-dns-1")==true&&servers.OfType<JsonObject>().Any(server=>server["tag"]?.GetValue<string>()=="remote-dns-1")){
     var dnsRules=new JsonArray();
@@ -118,17 +132,21 @@ public static class MoskomSelectivePolicy {
       selectedDomains.Add(new JsonObject{[field]=domains.DeepClone()});
      }
     }
-    if(settings.Mode=="services"&&!ipv6Available){
+    // Per-process DNS only works when the query belongs to the application itself.
+    // Shared svchost/Dnscache queries must not depend on the VPN resolver.
+    if(!mac&&settings.Mode=="apps")
+     dnsRules.Add(new JsonObject{["process_path"]=Strings(settings.Apps.Select(app=>app.Path)),["server"]="remote-dns-1"});
+    if(!ipv6Available&&(!mac||settings.Mode=="services")){
      // TUN acknowledges the browser's IPv6 TCP connection before the direct
      // outbound learns that the physical network has no IPv6 route. A later
      // reset prevents Happy Eyeballs from falling back to IPv4. Do not offer
      // unusable AAAA answers for direct sites; proxy-selected names retain IPv6.
      var conditions=new JsonArray(new JsonObject{["query_type"]=Strings(["AAAA"])});
      if(selectedDomains.Count>0)conditions.Add(new JsonObject{["type"]="logical",["mode"]="or",["rules"]=selectedDomains,["invert"]=true});
-     dnsRules.Insert(0,new JsonObject{["type"]="logical",["mode"]="and",["rules"]=conditions,["action"]="predefined",["rcode"]="NOERROR"});
+     dnsRules.Insert(!mac&&settings.Mode=="apps"?dnsRules.Count:0,new JsonObject{["type"]="logical",["mode"]="and",["rules"]=conditions,["action"]="predefined",["rcode"]="NOERROR"});
     }
     // OS DNS brokers cannot reliably attribute a query to its originating desktop app.
-    dns["final"]=settings.Mode=="apps"?"remote-dns-1":"direct-dns-1";dns["rules"]=dnsRules;
+    dns["final"]=mac&&settings.Mode=="apps"?"remote-dns-1":"direct-dns-1";dns["rules"]=dnsRules;
     route["default_domain_resolver"]="direct-dns-1";
    }
   }

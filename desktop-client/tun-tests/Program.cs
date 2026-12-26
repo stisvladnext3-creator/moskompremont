@@ -28,7 +28,7 @@ internal static partial class Program {
   core["dns"]=JsonNode.Parse("""{"servers":[{"tag":"direct-dns-1","type":"udp","server":"77.88.8.8"},{"tag":"local-local","type":"udp","server":"77.88.8.8"},{"tag":"remote-dns-1","type":"tcp","server":"192.0.2.53","server_port":53,"detour":"proxy"}]}""");
   var prefs=new MoskomSelectiveSettings{Mode=service?"services":"apps",Apps=[new(selected,"Selected curl",selected)],Services=["telegram","whatsapp","chatgpt","youtube","speedtest"],CustomDomains=["domain:custom.fixture","domain:otherside.xyz"]};
   var catalog=MoskomServiceCatalog.Read(File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"service-catalog.json")));
-  var config=MoskomSelectivePolicy.Configure(core,prefs,catalog,port,Mac?"utun177":"MoskomVPN-test",Mac,_networkDns,_ipv6Available);config["log"]!["level"]="debug";return JsonSerializer.SerializeToUtf8Bytes(config);
+  var config=MoskomSelectivePolicy.Configure(core,prefs,catalog,port,Mac?"utun177":"MoskomVPN-test",Mac,_networkDns,_ipv6Available,_dnsTransport);config["log"]!["level"]="debug";return JsonSerializer.SerializeToUtf8Bytes(config);
  }
  static async Task Run(string output){
   Check(!Tunnel(),"Fixture must start without the test TUN");await PrepareDns();var listener=new TcpListener(IPAddress.Loopback,0);listener.Start();var socks=((IPEndPoint)listener.LocalEndpoint).Port;
@@ -45,7 +45,10 @@ internal static partial class Program {
    await using(var tunnel=await MoskomTunSupervisor.StartAsync(apps,CancellationToken.None)){
    await Wait(Tunnel,"Real test TUN did not open");await Task.Delay(5000);var routed=await Curl(selected,"unselected.invalid");Check(routed.Contains(Marker),"Selected executable did not traverse the proxy");
     var count=_requests;var bypass=await Curl(direct,"unselected.invalid");Check(!bypass.Contains(Marker)&&_requests==count,"Unselected executable was proxied");
+    _vpnDnsDown = !Mac;
     await CheckPublicDirect(direct,false);
+    if(!Mac)await CheckRussianDirect(direct,false);
+    _vpnDnsDown = false;
    }
    await Wait(()=>!Tunnel(),"Normal disconnect left the TUN/routes active");
    var services=Config(socks,port,selected,true);await File.WriteAllBytesAsync(Path.Combine(output,"selected-services.json"),services);await CoreCheck(services,directory);
@@ -57,8 +60,10 @@ internal static partial class Program {
     Check((await Curl(direct,"otherside.xyz")).Contains(Marker),"Reported personal domain did not traverse VPN");
     var customDns=await QueryDns("custom.fixture");Check(customDns.Equals(IPAddress.Parse("198.51.100.77")),"Personal domain DNS did not traverse VPN");
     var selectedDns=await QueryDns("youtube.com");Check(selectedDns.Equals(IPAddress.Parse("198.51.100.77")),"Selected service DNS did not traverse the VPN resolver");
+    _vpnDnsDown = !Mac;
     await CheckPublicDirect(selected,true);
     await CheckRussianDirect(selected);
+    _vpnDnsDown = false;
    }
    await Wait(()=>!Tunnel(),"Service disconnect left TUN/routes active");
    var configFile=Path.Combine(directory,"crash-config.json");await File.WriteAllBytesAsync(configFile,apps);var ready=Path.Combine(directory,"ready");

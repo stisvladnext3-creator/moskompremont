@@ -59,6 +59,33 @@ public sealed class SelectiveTests {
   Assert.Contains("2001:b28:f23c::/48",result["route"]!["rules"]!.ToJsonString());
  }
 
+ [Theory][InlineData("apps")][InlineData("services")]
+ public void WindowsOrdinaryTrafficDoesNotDependOnThePreviousPresetOrVpnDns(string mode){
+  var source=Core();
+  source["outbounds"]![1]!["detour"]="proxy";
+  source["route"]!["default_interface"]="old-tunnel";
+  source["dns"]=JsonNode.Parse("""{"servers":[{"tag":"direct-dns-1","type":"udp","server":"77.88.8.8"},{"tag":"remote-dns-1","type":"https","server":"1.1.1.1","detour":"proxy"}],"final":"remote-dns-1"}""");
+  var settings=new MoskomSelectiveSettings{Mode=mode,Apps=[new("app","app",@"C:\Games\example.exe")],Services=["youtube"]};
+  var config=MoskomSelectivePolicy.Configure(source,settings,Catalog,10808,"MoskomVPN",false,["192.168.10.1"],false,"tcp");
+  Assert.Null(config["outbounds"]![1]!["detour"]);Assert.Null(config["route"]!["default_interface"]);
+  Assert.Equal("direct",config["route"]!["final"]!.GetValue<string>());
+  var dns=config["dns"]!;
+  Assert.Equal("direct-dns-1",dns["final"]!.GetValue<string>());
+  Assert.Equal("tcp",dns["servers"]![0]!["type"]!.GetValue<string>());
+  var rules=dns["rules"]!.AsArray().OfType<JsonObject>().ToArray();
+  var filter=Assert.Single(rules.Where(r=>r["action"]?.GetValue<string>()=="predefined"));
+  Assert.True(DnsFilterMatches(filter,"ya.ru","AAAA"));
+  Assert.False(DnsFilterMatches(filter,"ya.ru","A"));
+  var vpn=Assert.Single(rules.Where(r=>r["server"]?.GetValue<string>()=="remote-dns-1"));
+  if(mode=="apps"){
+   Assert.Contains("example.exe",vpn["process_path"]!.ToJsonString());
+   Assert.DoesNotContain("youtube.com",dns.ToJsonString());
+   Assert.DoesNotContain("sniff",config["route"]!.ToJsonString());
+  }else{
+   Assert.Contains("youtube.com",vpn["domain_suffix"]!.ToJsonString());
+   Assert.DoesNotContain("example.exe",dns.ToJsonString());
+  }
+ }
  private static bool DnsFilterMatches(JsonObject rule,string domain,string queryType){
   bool result;
   if(rule["type"]?.GetValue<string>()=="logical"){

@@ -48,7 +48,13 @@ public static partial class MoskomLauncherRuntime {
    JsonObject json;try{json=JsonNode.Parse(await File.ReadAllTextAsync(source,ct)) as JsonObject??throw new InvalidDataException("Не прочитана конфигурация.");}finally{File.Delete(source);}
    var port=AppManager.Instance.GetLocalPort(EInboundProtocol.socks);var tun=OperatingSystem.IsMacOS()?"utun"+System.Security.Cryptography.RandomNumberGenerator.GetInt32(100,200):"MoskomVPN";
    var network=await Task.Run(()=>(Dns:MoskomNetworkDns.Capture(),Ipv6:MoskomNetworkDns.HasIpv6Route()),ct);
-   var config=MoskomSelectivePolicy.Configure(json,Preferences.Selective,ServiceCatalog,port,tun,OperatingSystem.IsMacOS(),network.Dns,network.Ipv6);
+   var servers=network.Dns;
+   var transport="udp";
+   if(OperatingSystem.IsWindows()){
+    var resolver=await MoskomNetworkDns.ChooseAsync(servers,ct);
+    servers=new[]{resolver.Address};transport=resolver.Transport;
+   }
+   var config=MoskomSelectivePolicy.Configure(json,Preferences.Selective,ServiceCatalog,port,tun,OperatingSystem.IsMacOS(),servers,network.Ipv6,transport);
    _supervisor=await MoskomTunSupervisor.StartAsync(JsonSerializer.SerializeToUtf8Bytes(config),ct);
    for(var attempt=0;attempt<50;attempt++){ct.ThrowIfCancellationRequested();if(HasExited)throw new InvalidOperationException("Ядро TUN завершилось. Проверьте разрешение администратора и выбранный сервер.");if(await HasSocksAsync(port+3,ct)){
     // sing-box's interface/process cache follows utun/Wintun creation asynchronously.

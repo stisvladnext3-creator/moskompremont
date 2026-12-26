@@ -12,12 +12,23 @@ internal static partial class Program
     private const string PublicHost = "raw.githubusercontent.com";
     private static IReadOnlyList<string> _networkDns = [];
     private static bool _ipv6Available;
+    private static string _dnsTransport = "udp";
+    private static volatile bool _vpnDnsDown;
     private static IPAddress _directAddress = IPAddress.None;
     private static int _proxyDnsRequests, _proxiedHttps;
 
     private static async Task PrepareDns()
     {
         _networkDns = MoskomNetworkDns.Capture();
+        if (!Mac)
+        {
+            // Unused loopback address simulates the stale primary DNS of a removed network adapter.
+            var resolver = await MoskomNetworkDns.ChooseAsync(new[] { "127.0.0.252" }.Concat(_networkDns).ToArray(), CancellationToken.None);
+            Check(_networkDns.Contains(resolver.Address), "Did not skip the unreachable primary DNS");
+            _networkDns = new[] { resolver.Address };
+            _dnsTransport = resolver.Transport;
+            Console.WriteLine("PASS working network resolver selected after unreachable primary");
+        }
         _ipv6Available = MoskomNetworkDns.HasIpv6Route();
         Console.WriteLine("Physical IPv6 route available: " + _ipv6Available);
         _directAddress = (await Dns.GetHostAddressesAsync(PublicHost)).First(a => a.AddressFamily == AddressFamily.InterNetwork);
@@ -28,7 +39,7 @@ internal static partial class Program
     {
         var dnsRequests = _proxyDnsRequests; var proxyHttps = _proxiedHttps;
         var address = await QueryDns(PublicHost);
-        if (serviceMode) Check(_proxyDnsRequests == dnsRequests, "An unselected site's DNS was sent through VPN");
+        if (serviceMode || !Mac) Check(_proxyDnsRequests == dnsRequests, "An unselected site's DNS was sent through VPN");
         var start = new ProcessStartInfo(Mac ? "/usr/bin/sudo" : executable) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
         if (Mac) foreach (var arg in new[] { "-n", "-u", Environment.GetEnvironmentVariable("SUDO_USER")!, "--", executable }) start.ArgumentList.Add(arg);
         // Schannel's external CRL lookups are outside this DNS fixture. Keep CA
@@ -38,7 +49,7 @@ internal static partial class Program
         // failures between Windows/macOS DNS and the configured TUN DNS server.
         if(!Mac) Check(FlushWindowsDnsCache(),"Could not clear the OS DNS cache for the routing regression");
         else { using var flush=Process.Start(new ProcessStartInfo("/usr/bin/dscacheutil","-flushcache"){UseShellExecute=false})!;await flush.WaitForExitAsync();Check(flush.ExitCode==0,"Could not flush Mac DNS cache"); }
-        foreach (var arg in new[] { "--ipv4", "--silent", "--show-error", "--fail", "--noproxy", "*", "--proxy", "", "--connect-timeout", "8", "--max-time", "25",
+        foreach (var arg in new[] { "--silent", "--show-error", "--fail", "--noproxy", "*", "--proxy", "", "--connect-timeout", "8", "--max-time", "25",
             "https://" + PublicHost + "/stisvladnext3-creator/moskompremont/main/shared/service-catalog.json" }) start.ArgumentList.Add(arg);
         using var process = Process.Start(start)!;
         var output = process.StandardOutput.ReadToEndAsync(); var errors = process.StandardError.ReadToEndAsync();
@@ -89,6 +100,7 @@ internal static partial class Program
 
     private static async Task AnswerProxyDns(NetworkStream stream, CancellationToken ct)
     {
+        if (_vpnDnsDown) { Interlocked.Increment(ref _proxyDnsRequests); return; }
         var length = new byte[2]; await stream.ReadExactlyAsync(length, ct);
         var query = new byte[BinaryPrimitives.ReadUInt16BigEndian(length)]; await stream.ReadExactlyAsync(query, ct);
         Check(query.Length > 16, "Invalid DNS fixture query");
